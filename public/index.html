@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تماشای مشترک</title>
+<style>
+  :root { --bg:#14141a; --card:#1e1e28; --accent:#ff5c8a; --text:#eee; --muted:#8a8a9a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: Tahoma, system-ui, sans-serif; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  input[type=text] { flex:1; min-width:200px; padding:10px 12px; border-radius:8px; border:1px solid #333;
+    background:var(--card); color:var(--text); direction:ltr; }
+  button, .btn { padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff;
+    cursor:pointer; font-family:inherit; font-size:14px; }
+  .btn.sec, button.sec { background:#33334a; }
+  .box { display:none; background:#33334a; padding:10px 12px; border-radius:8px; margin-bottom:10px; font-size:14px; }
+  #stage { background:#000; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  #stage.fs { position:fixed; inset:0; z-index:5; border-radius:0; }
+  #stage:fullscreen { border-radius:0; }
+  video { width:100%; flex:1; min-height:0; background:#000; max-height:70vh; display:block; }
+  #stage.fs video, #stage:fullscreen video { max-height:none; }
+  .ctl { direction:ltr; display:flex; align-items:center; gap:8px; padding:8px 10px; background:#0d0d12; flex-wrap:wrap; }
+  .ctl button { padding:8px 12px; background:#33334a; }
+  .ctl button.main { background:var(--accent); min-width:48px; font-size:16px; }
+  #seek { flex:1; min-width:120px; accent-color:var(--accent); }
+  #vol { width:70px; accent-color:var(--accent); }
+  .ctl select { background:#33334a; color:#fff; border:0; border-radius:8px; padding:8px; }
+  #time { font-size:13px; color:#ccc; min-width:92px; text-align:center; font-variant-numeric:tabular-nums; }
+  .status { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; color:var(--muted); font-size:13px; margin:8px 2px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#888; margin-left:6px; }
+  .dot.on { background:#4ade80; }
+  #users { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 4px; }
+  .user { background:var(--card); border-radius:8px; padding:6px 10px; font-size:13px; }
+  .overlay { display:none; position:fixed; inset:0; background:#000d; z-index:10; align-items:center; justify-content:center; }
+  .overlay.show { display:flex; }
+  .dialog { background:var(--card); padding:24px; border-radius:14px; text-align:center; min-width:280px; }
+  .chat { margin-top:12px; background:var(--card); border-radius:12px; padding:10px; }
+  #log { height:130px; overflow:auto; font-size:14px; margin-bottom:8px; }
+  #log div { margin:3px 0; }
+  .me { color:var(--accent); }
+  .sys { color:var(--muted); font-size:13px; }
+  .row { display:flex; gap:8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <input id="src" type="text" placeholder="لینک مستقیم mp4 / mkv / m3u8 را اینجا بگذار">
+    <button id="load">پخش برای همه</button>
+    <label class="btn sec">فایل از کامپیوتر<input id="file" type="file" accept="video/*,.mkv" hidden></label>
+    <label class="btn sec">زیرنویس (فقط برای من)<input id="sub" type="file" accept=".srt,.vtt" hidden></label>
+  </div>
+
+  <div id="note" class="box"></div>
+  <div id="wait" class="box" style="background:#5a3a1a"></div>
+
+  <div id="stage">
+    <video id="v" playsinline preload="auto"></video>
+    <div class="ctl">
+      <button id="bPlay" class="main">▶</button>
+      <button id="bBack" title="۱۰ ثانیه عقب">⏪ 10</button>
+      <button id="bFwd" title="۱۰ ثانیه جلو">10 ⏩</button>
+      <input id="seek" type="range" min="0" max="1" step="0.1" value="0">
+      <span id="time">0:00 / 0:00</span>
+      <select id="rate" title="سرعت (برای همه)">
+        <option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option>
+        <option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option>
+      </select>
+      <button id="bMute" title="صدا (فقط برای من)">🔊</button>
+      <input id="vol" type="range" min="0" max="1" step="0.05" value="1" title="صدا (فقط برای من)">
+      <button id="bFs" title="تمام صفحه">⛶</button>
+    </div>
+  </div>
+
+  <div class="status">
+    <span><span class="dot" id="dot"></span><span id="conn">وارد نشدی</span></span>
+    <span id="dbg"></span>
+    <span><a href="#" id="rename" style="color:var(--accent)">تغییر اسم</a></span>
+  </div>
+  <div id="users"></div>
+
+  <div class="chat">
+    <div id="log"></div>
+    <div class="row">
+      <input id="msg" type="text" placeholder="پیام..." style="direction:rtl">
+      <button id="send">ارسال</button>
+    </div>
+  </div>
+</div>
+
+<div id="join" class="overlay show">
+  <div class="dialog">
+    <div style="margin-bottom:12px;font-size:18px">اسمت چیه؟</div>
+    <input id="nameIn" type="text" maxlength="20" style="direction:rtl;width:100%;margin-bottom:12px">
+    <button id="joinBtn" style="width:100%">ورود به اتاق ▶</button>
+  </div>
+</div>
+<div id="unlock" class="overlay"><button id="unlockBtn" style="font-size:20px;padding:18px 28px">برای ادامه ضربه بزن ▶</button></div>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<script>
+/*
+  The browser's own controls are gone. Every button sends an explicit command to the server,
+  the server broadcasts the single shared state, and every client follows it 4x per second.
+  Video events NEVER send anything to the server.
+*/
+const $ = id => document.getElementById(id);
+const v = $('v');
+const room = new URLSearchParams(location.search).get('room') || 'default';
+
+let ws = null, hls = null, myName = '', myId = 0;
+let currentSrc = '', localFileName = '', errorReported = '';
+let S = null;                                   // last shared state from the server
+let clockOffset = 0, clockReady = false;        // serverNow = Date.now() + clockOffset
+const clockSamples = [];
+let pingCount = 0;
+let lastSeekAt = 0, dragging = false;
+let bufSince = 0, bufReported = false;
+let restoreInfo = null;                         // what the room looked like before the server went to sleep
+
+const HARD = 0.5;                               // seconds: beyond this we jump instead of nudging
+
+function show(id, text) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.style.display = text ? 'block' : 'none';
+}
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function cmd(name, extra) { send({ type: 'cmd', cmd: name, ...extra }); }
+function serverNow() { return Date.now() + clockOffset; }
+function dur() { return isFinite(v.duration) ? v.duration : 0; }
+function hasVideo() { return !!currentSrc && v.readyState >= 1 && !v.error; }
+
+function expectedPos() {
+  if (!S) return 0;
+  let p = S.running ? S.pos + Math.max(0, serverNow() - S.anchor) / 1000 * S.rate : S.pos;
+  if (dur() > 0) p = Math.min(p, dur());
+  return Math.max(0, p);
+}
+
+// ---------- source loading ----------
+function clearSources() {
+  v.removeAttribute('src');
+  for (const el of [...v.querySelectorAll('source')]) el.remove();
+  v.load();
+}
+function loadSource(src) {
+  if (!src || src === currentSrc) return;
+  currentSrc = src;
+  errorReported = '';
+  if (hls) { hls.destroy(); hls = null; }
+  v.pause();
+
+  if (src.startsWith('file:')) {
+    $('src').value = '';
+    clearSources();
+    localFileName = '';
+    show('note', 'فایل «' + src.slice(5) + '» پخش میشه. همین فایل رو با دکمه «فایل از کامپیوتر» انتخاب کن.');
+    return;
+  }
+  show('note', '');
+  $('src').value = src;
+  clearSources();
+  watchLoading(src);
+
+  if (/\.m3u8(\?|$)/i.test(src) && window.Hls && Hls.isSupported()) {
+    hls = new Hls();
+    hls.loadSource(src);
+    hls.attachMedia(v);
+  } else if (/\.mkv(\?|$)/i.test(src)) {
+    const so = document.createElement('source');
+    so.src = src; so.type = 'video/webm';
+    v.appendChild(so);
+    v.load();
+  } else {
+    v.src = src;
+    v.load();
+  }
+}
+
+// ---------- connection + clock ----------
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/?room=${encodeURIComponent(room)}&name=${encodeURIComponent(myName)}`);
+  ws.onopen = () => {
+    S = null; pingCount = 0;
+    $('dot').classList.add('on'); $('conn').textContent = 'متصل (اتاق: ' + room + ')';
+    sendPing();
+  };
+  ws.onclose = () => {
+    if (S && S.src) restoreInfo = { src: S.src, pos: expectedPos(), rate: S.rate };
+    S = null;
+    try { v.pause(); } catch {}
+    $('dot').classList.remove('on'); $('conn').textContent = 'قطع شد، تلاش مجدد... (اگه سرور خواب بود تا یک دقیقه طول میکشه)';
+    setTimeout(connect, 2000);
+  };
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.type === 'hello') myId = m.id;
+    else if (m.type === 'pong') onPong(m);
+    else if (m.type === 'state') onState(m);
+    else if (m.type === 'users') renderUsers(m.users);
+    else if (m.type === 'event') addLog(m.text, 'sys');
+    else if (m.type === 'chat') addLog(m.name + ': ' + m.text, false);
+  };
+}
+function sendPing() { send({ type: 'ping', t0: Date.now() }); }
+function onPong(m) {
+  const now = Date.now();
+  const rtt = now - m.t0;
+  clockSamples.push({ rtt, offset: m.ts + rtt / 2 - now });
+  if (clockSamples.length > 12) clockSamples.shift();
+  const best = clockSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a));   // lowest round trip = most accurate
+  clockOffset = best.offset;
+  clockReady = true;
+}
+setInterval(() => { if (pingCount++ >= 8) sendPing(); }, 5000);
+// fast burst right after connecting so the clock is correct within a second
+setInterval(() => { if (pingCount < 8) { pingCount++; sendPing(); } }, 150);
+
+// ---------- shared state ----------
+function onState(m) {
+  if (S && m.rev <= S.rev) return;
+  S = m;
+  if (m.src) restoreInfo = null;
+  else if (restoreInfo) { send({ type: 'restore', ...restoreInfo }); restoreInfo = null; }   // server woke up empty: put the room back
+  if (m.src && m.src !== currentSrc) loadSource(m.src);
+  if (m.by && m.action) addLog(describe(m), 'sys');
+  else if (m.action === 'end') addLog('ویدیو تموم شد', 'sys');
+  else if (m.action === 'restore') addLog('سرور بیدار شد و اتاق برگردونده شد', 'sys');
+  if (m.want && !m.running && m.waiting && m.waiting.length) {
+    show('wait', '⏳ منتظر ' + m.waiting.join('، ') + ' (ویدیو در حال بارگذاری است)...');
+  } else show('wait', '');
+  tick();
+}
+
+// ---------- the sync loop: 4x per second, everyone follows the same formula ----------
+function tryPlay() {
+  const p = v.play();
+  if (p && p.catch) p.catch(err => { if (err && err.name === 'NotAllowedError') $('unlock').classList.add('show'); });
+}
+function tick() {
+  checkBuffering();
+  updateUI();
+  if (!S || !clockReady || !hasVideo()) return;
+
+  const now = performance.now();
+  const exp = expectedPos();
+  const drift = v.currentTime - exp;
+
+  if (S.running) {
+    if (v.paused) tryPlay();
+    if (!v.seeking) {
+      if (Math.abs(drift) > HARD && now - lastSeekAt > 1200) {
+        lastSeekAt = now;
+        try { v.currentTime = Math.min(exp + 0.25, dur() || exp + 0.25); } catch {}
+      } else {
+        // small difference: speed up / slow down a little instead of jumping
+        let adj = Math.abs(drift) > 0.08 ? Math.max(-0.08, Math.min(0.08, -drift * 0.5)) : 0;
+        const target = +(S.rate * (1 + adj)).toFixed(3);
+        if (Math.abs(v.playbackRate - target) > 0.004) v.playbackRate = target;
+      }
+    }
+  } else {
+    if (v.playbackRate !== S.rate) v.playbackRate = S.rate;
+    const iAmBlocking = S.want && bufReported;    // everyone waits for me: let my video load by playing a bit
+    if (iAmBlocking) {
+      if (v.paused) tryPlay();
+    } else {
+      if (!v.paused) v.pause();
+      if (!v.seeking && Math.abs(drift) > 0.05 && now - lastSeekAt > 500) {
+        lastSeekAt = now;
+        try { v.currentTime = exp; } catch {}
+      }
+    }
+  }
+}
+setInterval(tick, 250);
+
+// ---------- buffering + status reports (only report, never command) ----------
+function checkBuffering() {
+  let b = hasVideo() && v.readyState < 3 && !v.ended;
+  const t = performance.now();
+  if (b) { if (!bufSince) bufSince = t; } else bufSince = 0;
+  const eff = b && t - bufSince > 500;            // ignore tiny hiccups
+  if (eff !== bufReported) { bufReported = eff; sendReport(); }
+}
+function sendReport() {
+  let drift = null;
+  if (S && clockReady && hasVideo()) drift = v.currentTime - expectedPos();
+  send({ type: 'report', loaded: hasVideo(), buffering: bufReported, drift, duration: dur() });
+}
+setInterval(sendReport, 1000);
+['waiting', 'canplay', 'playing', 'seeking', 'seeked', 'loadedmetadata', 'emptied'].forEach(ev => v.addEventListener(ev, () => { checkBuffering(); }));
+v.addEventListener('playing', () => $('unlock').classList.remove('show'));
+v.addEventListener('loadedmetadata', () => {
+  if (!currentSrc.startsWith('file:') || localFileName === currentSrc) show('note', '');
+  tick();
+});
+
+// ---------- errors ----------
+function reportError(text) {
+  show('note', '⚠️ ' + text);
+  if (errorReported !== currentSrc) { errorReported = currentSrc; send({ type: 'notice', text }); }
+}
+v.addEventListener('error', () => {
+  if (!currentSrc || currentSrc.startsWith('file:')) return;
+  reportError('ویدیو برای من لود نشد. لینک روی اینترنت من باز نمیشه (توکن/IP/فیلتر سرور) یا فرمتش پشتیبانی نمیشه. بهتره فایل رو دانلود کنیم و با «فایل از کامپیوتر» پخش کنیم.');
+}, true);
+function watchLoading(src) {
+  setTimeout(() => {
+    if (currentSrc === src && !src.startsWith('file:') && v.readyState === 0 && !v.error) {
+      show('note', '⏳ ویدیو هنوز لود نشده. اگه چند ثانیه دیگه هم نشد، لینک برای اینترنت تو کار نمیکنه.');
+    }
+  }, 15000);
+}
+
+// ---------- my controls: each one is an explicit command ----------
+$('bPlay').onclick = () => { if (!S) return; cmd(S.want ? 'pause' : 'play'); $('unlock').classList.remove('show'); tryPlayFromGesture(); };
+function tryPlayFromGesture() {
+  // the tap itself is the permission the browser needs to start playback (important on phones)
+  if (S && !S.want && hasVideo() && v.paused) { v.play().then(() => v.pause()).catch(() => {}); }
+}
+$('bBack').onclick = () => { if (S) cmd('seek', { time: Math.max(0, expectedPos() - 10) }); };
+$('bFwd').onclick = () => { if (S) cmd('seek', { time: expectedPos() + 10 }); };
+$('rate').onchange = e => cmd('rate', { rate: parseFloat(e.target.value) });
+
+$('seek').addEventListener('input', e => { dragging = true; $('time').textContent = fmt(parseFloat(e.target.value)) + ' / ' + fmt(dur()); });
+$('seek').addEventListener('change', e => { dragging = false; cmd('seek', { time: parseFloat(e.target.value) }); });
+
+$('vol').oninput = e => { v.volume = parseFloat(e.target.value); v.muted = v.volume === 0; $('bMute').textContent = v.muted ? '🔇' : '🔊'; };
+$('bMute').onclick = () => { v.muted = !v.muted; $('bMute').textContent = v.muted ? '🔇' : '🔊'; };
+
+$('bFs').onclick = () => {
+  const st = $('stage');
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  } else if (st.classList.contains('fs')) {
+    st.classList.remove('fs');
+  } else if (st.requestFullscreen) st.requestFullscreen().catch(() => st.classList.add('fs'));
+  else if (st.webkitRequestFullscreen) st.webkitRequestFullscreen();
+  else st.classList.add('fs');                    // iPhone: fills the screen but keeps OUR controls
+};
+
+$('load').onclick = () => {
+  const src = $('src').value.trim();
+  if (!src) return;
+  cmd('load', { src });
+};
+$('unlockBtn').onclick = () => { $('unlock').classList.remove('show'); tryPlay(); };
+
+document.addEventListener('keydown', e => {
+  if (!S || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
+  if (e.code === 'Space') { e.preventDefault(); $('bPlay').click(); }
+  else if (e.code === 'ArrowLeft') cmd('seek', { time: Math.max(0, expectedPos() - 5) });
+  else if (e.code === 'ArrowRight') cmd('seek', { time: expectedPos() + 5 });
+});
+
+// Local file: each person picks the same file on their own device
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const name = 'file:' + f.name;
+  if (hls) { hls.destroy(); hls = null; }
+  v.pause();
+  clearSources();
+  v.src = URL.createObjectURL(f);
+  v.load();
+  localFileName = name;
+  currentSrc = name;
+  $('src').value = '';
+  show('note', '');
+  if (!S || S.src !== name) cmd('load', { src: name });   // new video for everyone; if it's already the room's video, just attach
+  e.target.value = '';
+};
+
+// Subtitles (local only): SRT or VTT
+$('sub').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  let text = await f.text();
+  if (!/^WEBVTT/.test(text.trim())) {
+    text = 'WEBVTT\n\n' + text.replace(/\r/g, '').replace(/(\d+:\d+:\d+),(\d+)/g, '$1.$2');
+  }
+  for (const t of [...v.querySelectorAll('track')]) t.remove();
+  const tr = document.createElement('track');
+  tr.kind = 'subtitles'; tr.label = 'Subtitle'; tr.default = true;
+  tr.src = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
+  v.appendChild(tr);
+  setTimeout(() => { if (v.textTracks[0]) v.textTracks[0].mode = 'showing'; }, 200);
+};
+
+// ---------- UI ----------
+function fmt(t) {
+  t = Math.max(0, Math.floor(t || 0));
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+}
+function updateUI() {
+  if (!S) { $('dbg').textContent = ''; return; }
+  const exp = expectedPos();
+  $('bPlay').textContent = S.want ? '⏸' : '▶';
+  if ($('rate').value !== String(S.rate)) {
+    if (![...$('rate').options].some(o => o.value === String(S.rate))) {
+      const o = document.createElement('option'); o.value = o.textContent = String(S.rate); o.textContent = S.rate + 'x'; $('rate').appendChild(o);
+    }
+    $('rate').value = String(S.rate);
+  }
+  const d = dur();
+  if (!dragging) {
+    $('seek').max = d || 1;
+    $('seek').value = exp;
+    $('time').textContent = fmt(exp) + ' / ' + fmt(d);
+  }
+  $('dbg').textContent = 'اتاق: ' + (S.running ? '▶ در حال پخش' : (S.want ? '⏳ منتظر' : '⏸ متوقف')) + ' | ' + fmt(exp);
+}
+function renderUsers(users) {
+  const box = $('users');
+  box.textContent = '';
+  for (const u of users) {
+    let status;
+    if (!u.loaded) status = '⚠️ ویدیو لود نشده';
+    else if (u.buffering) status = '⏳ در حال بارگذاری';
+    else if (u.drift === null) status = '…';
+    else {
+      const a = Math.abs(u.drift);
+      const icon = a < 0.3 ? '✅' : (a < 1 ? '🟡' : '🔴');
+      status = icon + ' ' + (u.drift >= 0 ? '+' : '−') + a.toFixed(2) + ' ثانیه';
+    }
+    const d = document.createElement('div');
+    d.className = 'user';
+    d.textContent = u.name + (u.id === myId ? ' (من)' : '') + ' — ' + status;
+    box.appendChild(d);
+  }
+}
+function describe(m) {
+  switch (m.action) {
+    case 'play':  return m.by + ' پخش کرد';
+    case 'pause': return m.by + ' متوقف کرد';
+    case 'seek':  return m.by + ' رفت به ' + fmt(m.pos);
+    case 'rate':  return m.by + ' سرعت رو ' + m.rate + 'x کرد';
+    case 'load':  return m.by + ' ویدیو رو عوض کرد';
+    default:      return m.by + ' ' + m.action;
+  }
+}
+function addLog(t, kind) {
+  const d = document.createElement('div');
+  if (kind === 'sys') d.className = 'sys';
+  else if (kind) d.className = 'me';
+  d.textContent = t;
+  $('log').appendChild(d);
+  $('log').scrollTop = 1e9;
+}
+function sendMsg() {
+  const t = $('msg').value.trim(); if (!t) return;
+  send({ type: 'chat', text: t }); addLog(myName + ': ' + t, true); $('msg').value = '';
+}
+$('send').onclick = sendMsg;
+$('msg').onkeydown = e => { if (e.key === 'Enter') sendMsg(); };
+
+// ---------- join ----------
+try { $('nameIn').value = localStorage.getItem('wt_name') || ''; } catch {}
+function join() {
+  myName = ($('nameIn').value || '').trim().slice(0, 20) || 'مهمان';
+  try { localStorage.setItem('wt_name', myName); } catch {}
+  $('join').classList.remove('show');
+  connect();
+}
+$('joinBtn').onclick = join;
+$('nameIn').onkeydown = e => { if (e.key === 'Enter') join(); };
+$('rename').onclick = e => { e.preventDefault(); location.reload(); };
+</script>
+</body>
+</html>
