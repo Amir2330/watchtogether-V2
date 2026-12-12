@@ -130,6 +130,7 @@ let bufSince = 0, bufReported = false;
 let restoreInfo = null;
 let kicking = false, lastKick = 0;
 let nudging = false, lastMsgAt = 0, reconnectTimer = null, flashT = null, hlsPromise = null;
+let blockMute = false, prevMute = false, holdUntil = 0, pending = null, queuedCmd = null;
 let myRtt = 0, playLatency = 150, playT0 = 0, needAlign = false, startTimer = null;                         // what the room looked like before the server went to sleep
 
 
@@ -147,6 +148,19 @@ function ready() { if (S) return true; flash('هنوز به اتاق وصل نش
 function cmd(name, extra) {
   if (!ws || ws.readyState !== 1) { flash('هنوز به اتاق وصل نشدی؛ چند ثانیه صبر کن...'); return; }
   send({ type: 'cmd', cmd: name, ...extra });
+  if (name === 'load') return;
+  // Delivery check: every command must produce a new room state within 3.5 s. If not, the connection is dead:
+  // drop it, reconnect, and send the command again (play / pause / seek are safe to repeat).
+  const mine = pending = { name, extra, at: Date.now(), rev: S ? S.rev : 0, sock: ws };
+  setTimeout(() => {
+    if (pending !== mine) return;
+    pending = null;
+    if (ws === mine.sock) { queuedCmd = mine; const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
+  }, 3500);
+}
+function setBlockMute(on) {   // the device that is loading for everybody must not play sound alone
+  if (on && !blockMute) { blockMute = true; prevMute = v.muted; v.muted = true; }
+  else if (!on && blockMute) { blockMute = false; v.muted = prevMute; }
 }
 function loadHls() {
   if (window.Hls) return Promise.resolve(true);
@@ -262,7 +276,7 @@ function handleClosed(sock) {
 }
 // phones leave "zombie" sockets behind (lock screen, wifi <-> 4G). The server talks every second, so 10s of silence = dead.
 setInterval(() => {
-  if (ws && Date.now() - lastMsgAt > 10000) { const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
+  if (ws && Date.now() - lastMsgAt > 6000) { const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
 }, 3000);
 function wake() {
   if (!myName) return;
@@ -289,7 +303,9 @@ setInterval(() => { if (pingCount < 8) { pingCount++; sendPing(); } }, 150);
 
 // ---------- shared state ----------
 function onState(m) {
-  if (S && m.rev <= S.rev) return;
+  if (S && (m.rev < S.rev || (m.rev === S.rev && !m.resync))) return;
+  holdUntil = 0;
+  if (pending && m.rev > pending.rev) pending = null;
   if (!S) needAlign = true;                     // just connected: line up once
   S = m;
   if (m.src) restoreInfo = null;
@@ -304,6 +320,7 @@ function onState(m) {
   if (m.action) lastSeekAt = 0;
   scheduleStartTimer();
   tick();
+  if (queuedCmd) { const q = queuedCmd; queuedCmd = null; if (Date.now() - q.at < 20000) cmd(q.name, q.extra); }
 }
 function scheduleStartTimer() {
   clearTimeout(startTimer);
@@ -330,6 +347,7 @@ function tryPlay() {
 function tick() {
   checkBuffering();
   updateUI();
+  setBlockMute(!!(S && !S.running && S.want && bufReported));
   // Phones often do not load a video until play() is called. Start the loading ourselves (muted, so no tap is needed).
   if (S && !hasVideo() && hasSrc() && !v.error && v.paused) {
     if (S.want) tryPlay();
@@ -354,7 +372,7 @@ function tick() {
   }
 
   if (S.running) {
-    if (v.paused) tryPlay();
+    if (v.paused && now > holdUntil) tryPlay();
     // Gentle correction: small drift -> tiny speed change (unnoticeable); big drift -> one jump.
     let rate = S.rate;
     if (!v.seeking && v.readyState >= 3) {
@@ -399,7 +417,7 @@ function checkBuffering() {
 function sendReport() {
   let drift = null;
   if (S && clockReady && hasVideo()) drift = v.currentTime - expectedPos();
-  send({ type: 'report', loaded: hasVideo(), buffering: bufReported, drift, duration: dur(), rtt: myRtt, err: v.error ? v.error.code : 0 });
+  send({ type: 'report', src: currentSrc, rev: S ? S.rev : 0, playing: !v.paused, loaded: hasVideo(), buffering: bufReported, drift, duration: dur(), rtt: myRtt, err: v.error ? v.error.code : 0 });
 }
 setInterval(sendReport, 1000);
 ['waiting', 'canplay', 'playing', 'seeking', 'seeked', 'loadedmetadata', 'emptied'].forEach(ev => v.addEventListener(ev, () => { checkBuffering(); }));
@@ -448,7 +466,11 @@ function watchLoading(src) {
 }
 
 // ---------- my controls: each one is an explicit command ----------
-$('bPlay').onclick = () => { if (!ready()) return; cmd(S.want ? 'pause' : 'play'); $('unlock').classList.remove('show'); unlockMedia(); };
+$('bPlay').onclick = () => {
+  if (!ready()) return;
+  if (S.want) { holdUntil = performance.now() + 2500; try { v.pause(); } catch {} cmd('pause'); }   // my own video stops instantly
+  else { cmd('play'); $('unlock').classList.remove('show'); unlockMedia(); }
+};
 // A tap is the permission the browser needs to let this video play by itself later (important on phones).
 let mediaUnlocked = false;
 function unlockMedia() {
@@ -465,6 +487,7 @@ $('rate').onchange = e => cmd('rate', { rate: parseFloat(e.target.value) });
 $('seek').addEventListener('input', e => { dragging = true; $('time').textContent = fmt(parseFloat(e.target.value)) + ' / ' + fmt(dur()); });
 $('seek').addEventListener('change', e => { dragging = false; cmd('seek', { time: parseFloat(e.target.value) }); });
 
+['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(ev => $('seek').addEventListener(ev, () => setTimeout(() => { dragging = false; }, 80)));
 $('vol').oninput = e => { v.volume = parseFloat(e.target.value); v.muted = v.volume === 0; $('bMute').textContent = v.muted ? '🔇' : '🔊'; };
 $('bMute').onclick = () => { v.muted = !v.muted; $('bMute').textContent = v.muted ? '🔇' : '🔊'; };
 
@@ -487,6 +510,7 @@ $('load').onclick = () => {
 };
 $('unlock').onclick = () => { $('unlock').classList.remove('show'); tryPlay(); };
 
+document.addEventListener('keyup', e => { if (e.code === 'Space' && !/TEXTAREA/.test(document.activeElement.tagName) && !(document.activeElement.tagName === 'INPUT' && document.activeElement.type === 'text')) e.preventDefault(); });
 document.addEventListener('keydown', e => {
   if (!S || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
   if (e.code === 'Space') { e.preventDefault(); $('bPlay').click(); }
@@ -565,7 +589,7 @@ function renderUsers(users) {
     }
     const d = document.createElement('div');
     d.className = 'user';
-    d.textContent = u.name + (u.id === myId ? ' (من)' : '') + ' — ' + status;
+    d.textContent = u.name + (u.id === myId ? ' (من)' : '') + ' ' + (u.playing ? '▶' : '⏸') + ' — ' + status;
     box.appendChild(d);
   }
 }

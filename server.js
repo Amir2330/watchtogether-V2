@@ -99,7 +99,7 @@ function usersMsg(room) {
   return {
     type: 'users',
     users: [...room.clients].map(c => ({
-      id: c.id, name: c.name, loaded: c.loaded, err: c.err, buffering: c.buffering && !c.forced, drift: c.drift,
+      id: c.id, name: c.name, playing: !!c.playing, loaded: c.loaded, err: c.err, buffering: c.buffering && !c.forced, drift: c.drift,
     })),
   };
 }
@@ -141,14 +141,15 @@ wss.on('connection', (ws, req) => {
 
     // periodic status of this client's own video
     if (m.type === 'report') {
-      ws.loaded = !!m.loaded;
+      const same = typeof m.src !== 'string' || m.src === room.src;   // ignore reports about a previous video
+      ws.loaded = same && !!m.loaded;
       ws.err = Number.isInteger(m.err) ? m.err : 0;
       if (typeof m.rtt === 'number' && isFinite(m.rtt)) ws.rtt = Math.max(0, Math.min(5000, m.rtt));
       ws.drift = (typeof m.drift === 'number' && isFinite(m.drift)) ? m.drift : null;
-      if (typeof m.duration === 'number' && isFinite(m.duration) && m.duration > 0 && room.duration === 0) {
+      if (same && typeof m.duration === 'number' && isFinite(m.duration) && m.duration > 0 && room.duration === 0) {
         room.duration = m.duration;
       }
-      const buffering = !!m.buffering;
+      const buffering = same && !!m.buffering;
       if (buffering !== ws.buffering) {
         const before = isRunning(room);
         commit(room);                       // freeze/advance clock with the OLD state first
@@ -160,6 +161,13 @@ wss.on('connection', (ws, req) => {
           broadcast(room);
         }
       }
+      // SELF-HEALING: if this device is behind (missed a state) or is playing while the room is paused,
+      // send it the full state again. Two bad reports in a row (~1-2 s) are needed, so tiny delays never trigger it.
+      ws.playing = !!m.playing;
+      const stale = Number.isInteger(m.rev) && m.rev < room.rev;
+      const wrongPlay = ws.playing && !isRunning(room) && !(room.want && ws.buffering && !ws.forced);
+      ws.badCount = (stale || wrongPlay) ? (ws.badCount || 0) + 1 : 0;
+      if (ws.badCount >= 2) { ws.badCount = 0; sendTo(ws, stateMsg(room, { resync: true })); }
       return;
     }
 
