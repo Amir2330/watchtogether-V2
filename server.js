@@ -5,15 +5,17 @@ const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
 const INDEX = path.join(__dirname, 'public', 'index.html');
+const INDEX2 = path.join(__dirname, 'index.html');   // fallback if index.html was uploaded next to server.js
 
 const server = http.createServer((req, res) => {
   // Render health check: answer instantly without touching the disk
   if (req.url === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
-  fs.readFile(INDEX, (err, data) => {
+  if (req.url.startsWith('/favicon')) { res.writeHead(204); return res.end(); }
+  fs.readFile(INDEX, (err0, data0) => fs.readFile(err0 ? INDEX2 : INDEX, (err, data) => {
     if (err) { res.writeHead(500); return res.end('index.html not found'); }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(data);
-  });
+  }));
 });
 
 const wss = new WebSocketServer({ server });
@@ -251,7 +253,7 @@ setInterval(() => {
       broadcast(room, { action: 'end' });
     }
     for (const c of room.clients) {
-      if (c.buffering && !c.forced && Date.now() - c.bufSince > 5000) {
+      if (c.buffering && !c.forced && Date.now() - c.bufSince > 6000) {
         const before = isRunning(room);
         commit(room);
         c.forced = true;                    // never let one stuck person freeze everybody forever
