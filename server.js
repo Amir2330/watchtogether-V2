@@ -44,15 +44,26 @@ function blockers(room) {
 }
 function isRunning(room) { return room.want && blockers(room).length === 0; }
 
+// Every start (play, seek while playing, resume after buffering, sync) is scheduled a short moment ahead
+// (room.anchor in the future), so ALL devices begin at exactly the same instant.
+function leadMs(room) {
+  let max = 0;
+  for (const c of room.clients) if (c.rtt > max) max = c.rtt;
+  return Math.min(2000, Math.max(400, Math.round(max * 0.75 + 250)));
+}
+function scheduleStart(room) { room.anchor = Date.now() + leadMs(room); }
+
 function posNow(room) {
-  let p = isRunning(room) ? room.pos + ((Date.now() - room.anchor) / 1000) * room.rate : room.pos;
+  let p = isRunning(room) ? room.pos + (Math.max(0, Date.now() - room.anchor) / 1000) * room.rate : room.pos;
   if (room.duration > 0 && p > room.duration) p = room.duration;
   return Math.max(0, p);
 }
 // Call BEFORE anything that can change "running" or "rate".
 function commit(room) {
+  const now = Date.now();
+  if (room.anchor > now) return;          // a scheduled start is still ahead: position stays fixed until then
   room.pos = posNow(room);
-  room.anchor = Date.now();
+  room.anchor = now;
 }
 
 function sendTo(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
@@ -101,6 +112,7 @@ wss.on('connection', (ws, req) => {
   ws.forced = false;
   ws.bufSince = 0;
   ws.drift = null;
+  ws.rtt = 0;
   ws.isAlive = true;
 
   commit(room);
@@ -127,6 +139,7 @@ wss.on('connection', (ws, req) => {
     // periodic status of this client's own video
     if (m.type === 'report') {
       ws.loaded = !!m.loaded;
+      if (typeof m.rtt === 'number' && isFinite(m.rtt)) ws.rtt = Math.max(0, Math.min(5000, m.rtt));
       ws.drift = (typeof m.drift === 'number' && isFinite(m.drift)) ? m.drift : null;
       if (typeof m.duration === 'number' && isFinite(m.duration) && m.duration > 0 && room.duration === 0) {
         room.duration = m.duration;
@@ -138,7 +151,10 @@ wss.on('connection', (ws, req) => {
         ws.buffering = buffering;
         ws.forced = false;
         ws.bufSince = buffering ? Date.now() : 0;
-        if (isRunning(room) !== before) broadcast(room);
+        if (isRunning(room) !== before) {
+          if (!before) scheduleStart(room);   // resuming: everybody restarts together
+          broadcast(room);
+        }
       }
       return;
     }
@@ -168,6 +184,7 @@ wss.on('connection', (ws, req) => {
 
     // ---- explicit commands: the ONLY way to change the shared state ----
     if (m.type === 'cmd') {
+      const wasRunning = isRunning(room);
       commit(room);
       const clampPos = t => {
         t = Math.max(0, Number(t) || 0);
@@ -190,6 +207,8 @@ wss.on('connection', (ws, req) => {
         case 'seek':
           room.pos = clampPos(m.time);
           break;
+        case 'sync':
+          break;                                // re-align everybody to the room clock, at the same instant
         case 'rate':
           if (typeof m.rate !== 'number' || !(m.rate >= 0.25 && m.rate <= 4)) return;
           room.rate = m.rate;
@@ -197,6 +216,8 @@ wss.on('connection', (ws, req) => {
         default:
           return;
       }
+      const nowRunning = isRunning(room);
+      if (nowRunning && (!wasRunning || m.cmd === 'seek' || m.cmd === 'sync')) scheduleStart(room);
       broadcast(room, { by: ws.name, action: m.cmd });
       toAll(room, usersMsg(room));
     }
@@ -207,7 +228,10 @@ wss.on('connection', (ws, req) => {
     commit(room);
     room.clients.delete(ws);
     if (room.clients.size === 0) { rooms.delete(room.id); return; }
-    if (isRunning(room) !== before) broadcast(room);
+    if (isRunning(room) !== before) {
+      if (!before) scheduleStart(room);
+      broadcast(room);
+    }
     toAll(room, usersMsg(room));
     toAll(room, { type: 'event', text: ws.name + ' از اتاق رفت' });
   });
@@ -222,9 +246,11 @@ setInterval(() => {
       broadcast(room, { action: 'end' });
     }
     for (const c of room.clients) {
-      if (c.buffering && !c.forced && Date.now() - c.bufSince > 6000) {
+      if (c.buffering && !c.forced && Date.now() - c.bufSince > 5000) {
+        const before = isRunning(room);
         commit(room);
         c.forced = true;                    // never let one stuck person freeze everybody forever
+        if (!before && isRunning(room)) scheduleStart(room);
         broadcast(room);
       }
     }

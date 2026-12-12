@@ -70,6 +70,7 @@
       </select>
       <button id="bMute" title="صدا (فقط برای من)">🔊</button>
       <input id="vol" type="range" min="0" max="1" step="0.05" value="1" title="صدا (فقط برای من)">
+      <button id="bSync" title="همگام‌سازی همه">🔄</button>
       <button id="bFs" title="تمام صفحه">⛶</button>
     </div>
   </div>
@@ -118,9 +119,9 @@ const clockSamples = [];
 let pingCount = 0;
 let lastSeekAt = 0, dragging = false;
 let bufSince = 0, bufReported = false;
-let restoreInfo = null;                         // what the room looked like before the server went to sleep
+let restoreInfo = null;
+let myRtt = 0, playLatency = 150, playT0 = 0, needAlign = false, startTimer = null;                         // what the room looked like before the server went to sleep
 
-const HARD = 0.5;                               // seconds: beyond this we jump instead of nudging
 
 function show(id, text) {
   const el = $(id);
@@ -132,6 +133,7 @@ function cmd(name, extra) { send({ type: 'cmd', cmd: name, ...extra }); }
 function serverNow() { return Date.now() + clockOffset; }
 function dur() { return isFinite(v.duration) ? v.duration : 0; }
 function hasVideo() { return !!currentSrc && v.readyState >= 1 && !v.error; }
+function hasSrc() { return !!(v.getAttribute('src') || v.currentSrc || v.querySelector('source')); }
 
 function expectedPos() {
   if (!S) return 0;
@@ -149,6 +151,7 @@ function clearSources() {
 function loadSource(src) {
   if (!src || src === currentSrc) return;
   currentSrc = src;
+  needAlign = true;
   errorReported = '';
   if (hls) { hls.destroy(); hls = null; }
   v.pause();
@@ -214,6 +217,7 @@ function onPong(m) {
   if (clockSamples.length > 12) clockSamples.shift();
   const best = clockSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a));   // lowest round trip = most accurate
   clockOffset = best.offset;
+  myRtt = best.rtt;
   clockReady = true;
 }
 setInterval(() => { if (pingCount++ >= 8) sendPing(); }, 5000);
@@ -223,6 +227,7 @@ setInterval(() => { if (pingCount < 8) { pingCount++; sendPing(); } }, 150);
 // ---------- shared state ----------
 function onState(m) {
   if (S && m.rev <= S.rev) return;
+  if (!S) needAlign = true;                     // just connected: line up once
   S = m;
   if (m.src) restoreInfo = null;
   else if (restoreInfo) { send({ type: 'restore', ...restoreInfo }); restoreInfo = null; }   // server woke up empty: put the room back
@@ -233,35 +238,59 @@ function onState(m) {
   if (m.want && !m.running && m.waiting && m.waiting.length) {
     show('wait', '⏳ منتظر ' + m.waiting.join('، ') + ' (ویدیو در حال بارگذاری است)...');
   } else show('wait', '');
+  if (m.action) lastSeekAt = 0;
+  scheduleStartTimer();
   tick();
+}
+function scheduleStartTimer() {
+  clearTimeout(startTimer);
+  if (!S || !S.running || !clockReady) return;
+  const ms = S.anchor - serverNow() - playLatency;       // call play() early by the device's own start-up delay
+  if (ms > 0) startTimer = setTimeout(() => { if (S && S.running && hasVideo() && v.paused) tryPlay(); }, ms);
 }
 
 // ---------- the sync loop: 4x per second, everyone follows the same formula ----------
 function tryPlay() {
+  if (v.paused && !playT0 && v.readyState >= 3) playT0 = performance.now();
   const p = v.play();
   if (p && p.catch) p.catch(err => { if (err && err.name === 'NotAllowedError') $('unlock').classList.add('show'); });
 }
 function tick() {
   checkBuffering();
   updateUI();
+  // Phones often do not load a video until play() is called. Without this kick the video never loads and never plays.
+  if (S && S.want && !hasVideo() && hasSrc() && !v.error && v.paused) tryPlay();
   if (!S || !clockReady || !hasVideo()) return;
 
   const now = performance.now();
   const exp = expectedPos();
   const drift = v.currentTime - exp;
+  const startsIn = S.running ? S.anchor - serverNow() : 0;
+
+  if (S.running && startsIn > playLatency + 30) {
+    // Everybody starts at the same shared moment: wait, paused, on the start position.
+    if (!v.paused) v.pause();
+    if (!v.seeking && Math.abs(v.currentTime - S.pos) > 0.05 && now - lastSeekAt > 300) {
+      lastSeekAt = now;
+      try { v.currentTime = S.pos; } catch {}
+    }
+    needAlign = false;
+    return;
+  }
 
   if (S.running) {
+    // Normal playback: NO speed changes and NO jumps. Everybody simply plays.
+    // The only alignment happens at command moments (start / seek / sync / after buffering),
+    // when everyone is held on the same position and released together. A device that just
+    // joined or just loaded its video lines up once.
     if (v.paused) tryPlay();
-    if (!v.seeking) {
-      if (Math.abs(drift) > HARD && now - lastSeekAt > 1200) {
+    if (v.playbackRate !== S.rate) v.playbackRate = S.rate;
+    if (needAlign && !v.seeking) {
+      if (Math.abs(drift) > 0.3 && now - lastSeekAt > 800) {
         lastSeekAt = now;
         try { v.currentTime = Math.min(exp + 0.25, dur() || exp + 0.25); } catch {}
-      } else {
-        // small difference: speed up / slow down a little instead of jumping
-        let adj = Math.abs(drift) > 0.08 ? Math.max(-0.08, Math.min(0.08, -drift * 0.5)) : 0;
-        const target = +(S.rate * (1 + adj)).toFixed(3);
-        if (Math.abs(v.playbackRate - target) > 0.004) v.playbackRate = target;
       }
+      needAlign = false;
     }
   } else {
     if (v.playbackRate !== S.rate) v.playbackRate = S.rate;
@@ -275,27 +304,36 @@ function tick() {
         try { v.currentTime = exp; } catch {}
       }
     }
+    needAlign = false;
   }
 }
-setInterval(tick, 250);
+setInterval(tick, 150);
 
 // ---------- buffering + status reports (only report, never command) ----------
 function checkBuffering() {
   let b = hasVideo() && v.readyState < 3 && !v.ended;
   const t = performance.now();
   if (b) { if (!bufSince) bufSince = t; } else bufSince = 0;
-  const eff = b && t - bufSince > 500;            // ignore tiny hiccups
+  const eff = b && t - bufSince > 300;            // ignore tiny hiccups
   if (eff !== bufReported) { bufReported = eff; sendReport(); }
 }
 function sendReport() {
   let drift = null;
   if (S && clockReady && hasVideo()) drift = v.currentTime - expectedPos();
-  send({ type: 'report', loaded: hasVideo(), buffering: bufReported, drift, duration: dur() });
+  send({ type: 'report', loaded: hasVideo(), buffering: bufReported, drift, duration: dur(), rtt: myRtt });
 }
 setInterval(sendReport, 1000);
 ['waiting', 'canplay', 'playing', 'seeking', 'seeked', 'loadedmetadata', 'emptied'].forEach(ev => v.addEventListener(ev, () => { checkBuffering(); }));
-v.addEventListener('playing', () => $('unlock').classList.remove('show'));
+v.addEventListener('playing', () => {
+  $('unlock').classList.remove('show');
+  if (playT0) {
+    const l = performance.now() - playT0; playT0 = 0;
+    if (l < 2000) playLatency = Math.min(800, Math.round(playLatency * 0.6 + l * 0.4));
+  }
+});
+v.addEventListener('pause', () => { playT0 = 0; });
 v.addEventListener('loadedmetadata', () => {
+  needAlign = true;
   if (!currentSrc.startsWith('file:') || localFileName === currentSrc) show('note', '');
   tick();
 });
@@ -318,13 +356,18 @@ function watchLoading(src) {
 }
 
 // ---------- my controls: each one is an explicit command ----------
-$('bPlay').onclick = () => { if (!S) return; cmd(S.want ? 'pause' : 'play'); $('unlock').classList.remove('show'); tryPlayFromGesture(); };
-function tryPlayFromGesture() {
-  // the tap itself is the permission the browser needs to start playback (important on phones)
-  if (S && !S.want && hasVideo() && v.paused) { v.play().then(() => v.pause()).catch(() => {}); }
+$('bPlay').onclick = () => { if (!S) return; cmd(S.want ? 'pause' : 'play'); $('unlock').classList.remove('show'); unlockMedia(); };
+// A tap is the permission the browser needs to let this video play by itself later (important on phones).
+let mediaUnlocked = false;
+function unlockMedia() {
+  if (mediaUnlocked || !hasSrc()) return;
+  const p = v.play();
+  if (p && p.then) p.then(() => { mediaUnlocked = true; if (!(S && S.running)) v.pause(); }).catch(() => {});
 }
+['pointerdown', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, unlockMedia, { passive: true }));
 $('bBack').onclick = () => { if (S) cmd('seek', { time: Math.max(0, expectedPos() - 10) }); };
 $('bFwd').onclick = () => { if (S) cmd('seek', { time: expectedPos() + 10 }); };
+$('bSync').onclick = () => { if (S) cmd('sync'); };
 $('rate').onchange = e => cmd('rate', { rate: parseFloat(e.target.value) });
 
 $('seek').addEventListener('input', e => { dragging = true; $('time').textContent = fmt(parseFloat(e.target.value)) + ' / ' + fmt(dur()); });
@@ -412,7 +455,7 @@ function updateUI() {
     $('seek').value = exp;
     $('time').textContent = fmt(exp) + ' / ' + fmt(d);
   }
-  $('dbg').textContent = 'اتاق: ' + (S.running ? '▶ در حال پخش' : (S.want ? '⏳ منتظر' : '⏸ متوقف')) + ' | ' + fmt(exp);
+  $('dbg').textContent = 'اتاق: ' + (S.running ? '▶ در حال پخش' : (S.want ? '⏳ منتظر' : '⏸ متوقف')) + ' | ' + fmt(exp) + (myRtt ? ' | تأخیر: ' + Math.round(myRtt) + 'ms' : '');
 }
 function renderUsers(users) {
   const box = $('users');
@@ -440,6 +483,7 @@ function describe(m) {
     case 'seek':  return m.by + ' رفت به ' + fmt(m.pos);
     case 'rate':  return m.by + ' سرعت رو ' + m.rate + 'x کرد';
     case 'load':  return m.by + ' ویدیو رو عوض کرد';
+    case 'sync':  return m.by + ' همه رو همگام کرد';
     default:      return m.by + ' ' + m.action;
   }
 }
