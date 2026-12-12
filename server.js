@@ -1,0 +1,247 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { WebSocketServer } = require('ws');
+
+const PORT = process.env.PORT || 3000;
+const INDEX = path.join(__dirname, 'public', 'index.html');
+
+const server = http.createServer((req, res) => {
+  // Render health check: answer instantly without touching the disk
+  if (req.url === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+  fs.readFile(INDEX, (err, data) => {
+    if (err) { res.writeHead(500); return res.end('index.html not found'); }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(data);
+  });
+});
+
+const wss = new WebSocketServer({ server });
+const rooms = new Map();
+let nextId = 1;
+
+/*
+  DESIGN
+  ------
+  The server owns the ONE shared state of a room:
+      src, want (play/pause), pos (video second at `anchor`), anchor (server ms), rate
+  Clients never "guess" anything from video events. They only send explicit commands:
+      load / play / pause / seek / rate
+  and the server answers every command by broadcasting the full new state to everybody.
+  Everyone computes the wanted position from the same formula and the same (server) clock:
+      running ? pos + (serverNow - anchor) * rate : pos
+  If someone's video is buffering, the room clock is frozen for everybody until they are ready.
+*/
+function getRoom(id) {
+  if (!rooms.has(id)) {
+    rooms.set(id, { id, clients: new Set(), src: '', want: false, pos: 0, anchor: Date.now(), rate: 1, duration: 0, rev: 0 });
+  }
+  return rooms.get(id);
+}
+
+function blockers(room) {
+  return [...room.clients].filter(c => c.buffering && !c.forced);
+}
+function isRunning(room) { return room.want && blockers(room).length === 0; }
+
+function posNow(room) {
+  let p = isRunning(room) ? room.pos + ((Date.now() - room.anchor) / 1000) * room.rate : room.pos;
+  if (room.duration > 0 && p > room.duration) p = room.duration;
+  return Math.max(0, p);
+}
+// Call BEFORE anything that can change "running" or "rate".
+function commit(room) {
+  room.pos = posNow(room);
+  room.anchor = Date.now();
+}
+
+function sendTo(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function toAll(room, obj) {
+  const out = JSON.stringify(obj);
+  for (const c of room.clients) if (c.readyState === 1) c.send(out);
+}
+
+function stateMsg(room, extra) {
+  return {
+    type: 'state',
+    rev: room.rev,
+    src: room.src,
+    want: room.want,
+    running: isRunning(room),
+    pos: room.pos,
+    anchor: room.anchor,
+    rate: room.rate,
+    serverNow: Date.now(),
+    waiting: blockers(room).map(c => c.name),
+    ...extra,
+  };
+}
+function broadcast(room, extra) {
+  commit(room);
+  room.rev++;
+  toAll(room, stateMsg(room, extra));
+}
+
+function usersMsg(room) {
+  return {
+    type: 'users',
+    users: [...room.clients].map(c => ({
+      id: c.id, name: c.name, loaded: c.loaded, buffering: c.buffering && !c.forced, drift: c.drift,
+    })),
+  };
+}
+
+wss.on('connection', (ws, req) => {
+  const url = new URL(req.url, 'http://localhost');
+  const room = getRoom((url.searchParams.get('room') || 'default').slice(0, 50));
+  ws.id = nextId++;
+  ws.name = (url.searchParams.get('name') || 'مهمان').trim().slice(0, 20) || 'مهمان';
+  ws.loaded = false;
+  ws.buffering = false;
+  ws.forced = false;
+  ws.bufSince = 0;
+  ws.drift = null;
+  ws.isAlive = true;
+
+  commit(room);
+  room.clients.add(ws);
+
+  sendTo(ws, { type: 'hello', id: ws.id });
+  room.rev++;
+  sendTo(ws, stateMsg(room));
+  toAll(room, usersMsg(room));
+  toAll(room, { type: 'event', text: ws.name + ' وارد اتاق شد' });
+
+  ws.on('pong', () => { ws.isAlive = true; });
+
+  ws.on('message', (raw) => {
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m.type !== 'string') return;
+
+    // clock sync: client measures round trip and learns the server clock
+    if (m.type === 'ping') {
+      return sendTo(ws, { type: 'pong', t0: m.t0, ts: Date.now() });
+    }
+
+    // periodic status of this client's own video
+    if (m.type === 'report') {
+      ws.loaded = !!m.loaded;
+      ws.drift = (typeof m.drift === 'number' && isFinite(m.drift)) ? m.drift : null;
+      if (typeof m.duration === 'number' && isFinite(m.duration) && m.duration > 0 && room.duration === 0) {
+        room.duration = m.duration;
+      }
+      const buffering = !!m.buffering;
+      if (buffering !== ws.buffering) {
+        const before = isRunning(room);
+        commit(room);                       // freeze/advance clock with the OLD state first
+        ws.buffering = buffering;
+        ws.forced = false;
+        ws.bufSince = buffering ? Date.now() : 0;
+        if (isRunning(room) !== before) broadcast(room);
+      }
+      return;
+    }
+
+    // Free Render servers sleep and lose the room. The first client that reconnects puts it back.
+    if (m.type === 'restore') {
+      if (room.src === '' && typeof m.src === 'string' && m.src.trim()) {
+        commit(room);
+        room.src = m.src.trim().slice(0, 2000);
+        room.pos = Math.max(0, Number(m.pos) || 0);
+        room.rate = (typeof m.rate === 'number' && m.rate >= 0.25 && m.rate <= 4) ? m.rate : 1;
+        room.want = false; room.duration = 0;
+        broadcast(room, { action: 'restore' });
+      }
+      return;
+    }
+
+    if (m.type === 'chat' && typeof m.text === 'string') {
+      const text = m.text.slice(0, 500);
+      for (const c of room.clients) if (c !== ws) sendTo(c, { type: 'chat', name: ws.name, text });
+      return;
+    }
+    if (m.type === 'notice' && typeof m.text === 'string') {
+      for (const c of room.clients) if (c !== ws) sendTo(c, { type: 'event', text: ws.name + ': ' + m.text.slice(0, 200) });
+      return;
+    }
+
+    // ---- explicit commands: the ONLY way to change the shared state ----
+    if (m.type === 'cmd') {
+      commit(room);
+      const clampPos = t => {
+        t = Math.max(0, Number(t) || 0);
+        return room.duration > 0 ? Math.min(t, room.duration) : t;
+      };
+      switch (m.cmd) {
+        case 'load':
+          if (typeof m.src !== 'string' || !m.src.trim()) return;
+          room.src = m.src.trim().slice(0, 2000);
+          room.pos = 0; room.want = false; room.duration = 0;
+          for (const c of room.clients) { c.buffering = false; c.forced = false; c.loaded = false; c.drift = null; }
+          break;
+        case 'play':
+          if (room.duration > 0 && room.pos >= room.duration - 0.3) room.pos = 0;
+          room.want = true;
+          break;
+        case 'pause':
+          room.want = false;
+          break;
+        case 'seek':
+          room.pos = clampPos(m.time);
+          break;
+        case 'rate':
+          if (typeof m.rate !== 'number' || !(m.rate >= 0.25 && m.rate <= 4)) return;
+          room.rate = m.rate;
+          break;
+        default:
+          return;
+      }
+      broadcast(room, { by: ws.name, action: m.cmd });
+      toAll(room, usersMsg(room));
+    }
+  });
+
+  ws.on('close', () => {
+    const before = isRunning(room);
+    commit(room);
+    room.clients.delete(ws);
+    if (room.clients.size === 0) { rooms.delete(room.id); return; }
+    if (isRunning(room) !== before) broadcast(room);
+    toAll(room, usersMsg(room));
+    toAll(room, { type: 'event', text: ws.name + ' از اتاق رفت' });
+  });
+});
+
+// housekeeping: stop at the end of the video, release a stuck buffering client, refresh the user list
+setInterval(() => {
+  for (const room of rooms.values()) {
+    if (isRunning(room) && room.duration > 0 && posNow(room) >= room.duration) {
+      commit(room);
+      room.want = false;
+      broadcast(room, { action: 'end' });
+    }
+    for (const c of room.clients) {
+      if (c.buffering && !c.forced && Date.now() - c.bufSince > 6000) {
+        commit(room);
+        c.forced = true;                    // never let one stuck person freeze everybody forever
+        broadcast(room);
+      }
+    }
+  }
+}, 250);
+
+setInterval(() => {
+  for (const room of rooms.values()) toAll(room, usersMsg(room));
+}, 1000);
+
+// drop dead connections (mobile networks / tunnels)
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    try { ws.ping(); } catch {}
+  }
+}, 20000);
+
+server.listen(PORT, '0.0.0.0', () => console.log(`Running on port ${PORT}`));
