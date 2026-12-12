@@ -36,7 +36,7 @@ let nextId = 1;
 */
 function getRoom(id) {
   if (!rooms.has(id)) {
-    rooms.set(id, { id, clients: new Set(), src: '', want: false, pos: 0, anchor: Date.now(), rate: 1, duration: 0, rev: 0 });
+    rooms.set(id, { id, clients: new Set(), src: '', want: false, pos: 0, anchor: Date.now(), rate: 1, duration: 0, rev: 0, stopAt: 0 });
   }
   return rooms.get(id);
 }
@@ -52,6 +52,13 @@ function leadMs(room) {
   let max = 0;
   for (const c of room.clients) if (c.rtt > max) max = c.rtt;
   return Math.min(2000, Math.max(400, Math.round(max * 0.75 + 250)));
+}
+// A pause is also scheduled a short moment ahead, so everybody stops at the same instant on the same frame
+// (nobody runs ahead and jumps back). Based on the slowest device's latency.
+function pauseLead(room) {
+  let max = 0;
+  for (const c of room.clients) if (c.rtt > max) max = c.rtt;
+  return Math.min(900, Math.max(200, Math.round(max * 0.5 + 120)));
 }
 function scheduleStart(room) { room.anchor = Date.now() + leadMs(room); }
 
@@ -85,6 +92,7 @@ function stateMsg(room, extra) {
     anchor: room.anchor,
     rate: room.rate,
     serverNow: Date.now(),
+    stopAt: room.stopAt > Date.now() ? room.stopAt : 0,   // shared moment at which everybody pauses
     waiting: blockers(room).map(c => c.name),
     ...extra,
   };
@@ -99,7 +107,7 @@ function usersMsg(room) {
   return {
     type: 'users',
     users: [...room.clients].map(c => ({
-      id: c.id, name: c.name, playing: !!c.playing, loaded: c.loaded, err: c.err, buffering: c.buffering && !c.forced, drift: c.drift,
+      id: c.id, name: c.name, playing: !!c.playing, rs: c.rs, ns: c.ns, loaded: c.loaded, err: c.err, buffering: c.buffering && !c.forced, drift: c.drift,
     })),
   };
 }
@@ -117,15 +125,25 @@ wss.on('connection', (ws, req) => {
   ws.rtt = 0;
   ws.err = 0;
   ws.isAlive = true;
+  ws.cid = (url.searchParams.get('cid') || '').slice(0, 60);
 
+  // The same browser tab reconnecting (bad mobile network) must REPLACE its old connection, never pile up next to it.
+  const beforeJoin = isRunning(room);
   commit(room);
+  let replaced = false;
+  if (ws.cid) {
+    for (const c of [...room.clients]) {
+      if (c.cid === ws.cid) { c.dupe = true; room.clients.delete(c); replaced = true; try { c.terminate(); } catch {} }
+    }
+  }
   room.clients.add(ws);
+  if (isRunning(room) !== beforeJoin) { if (!beforeJoin) scheduleStart(room); broadcast(room); }
 
   sendTo(ws, { type: 'hello', id: ws.id });
   room.rev++;
   sendTo(ws, stateMsg(room));
   toAll(room, usersMsg(room));
-  toAll(room, { type: 'event', text: ws.name + ' وارد اتاق شد' });
+  if (!replaced) toAll(room, { type: 'event', text: ws.name + ' وارد اتاق شد' });
 
   ws.on('pong', () => { ws.isAlive = true; });
 
@@ -164,8 +182,9 @@ wss.on('connection', (ws, req) => {
       // SELF-HEALING: if this device is behind (missed a state) or is playing while the room is paused,
       // send it the full state again. Two bad reports in a row (~1-2 s) are needed, so tiny delays never trigger it.
       ws.playing = !!m.playing;
+      ws.rs = Number.isInteger(m.rs) ? m.rs : null; ws.ns = Number.isInteger(m.ns) ? m.ns : null;
       const stale = Number.isInteger(m.rev) && m.rev < room.rev;
-      const wrongPlay = ws.playing && !isRunning(room) && !(room.want && ws.buffering && !ws.forced);
+      const wrongPlay = ws.playing && !isRunning(room) && Date.now() > room.stopAt + 600 && !(room.want && ws.buffering && !ws.forced);
       ws.badCount = (stale || wrongPlay) ? (ws.badCount || 0) + 1 : 0;
       if (ws.badCount >= 2) { ws.badCount = 0; sendTo(ws, stateMsg(room, { resync: true })); }
       return;
@@ -198,6 +217,7 @@ wss.on('connection', (ws, req) => {
     if (m.type === 'cmd') {
       const wasRunning = isRunning(room);
       commit(room);
+      room.stopAt = 0;
       const clampPos = t => {
         t = Math.max(0, Number(t) || 0);
         return room.duration > 0 ? Math.min(t, room.duration) : t;
@@ -217,6 +237,11 @@ wss.on('connection', (ws, req) => {
           room.want = true;
           break;
         case 'pause':
+          if (wasRunning && room.anchor <= Date.now()) {          // really playing right now: stop together, a moment from now
+            const lead = pauseLead(room);
+            room.pos = clampPos(room.pos + lead / 1000 * room.rate);
+            room.stopAt = Date.now() + lead;
+          }
           room.want = false;
           break;
         case 'seek':
@@ -239,6 +264,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    if (ws.dupe) return;                    // replaced by its own newer connection: nothing changed for the room
     const before = isRunning(room);
     commit(room);
     room.clients.delete(ws);
@@ -283,6 +309,6 @@ setInterval(() => {
     ws.isAlive = false;
     try { ws.ping(); } catch {}
   }
-}, 20000);
+}, 10000);
 
 server.listen(PORT, '0.0.0.0', () => console.log(`Running on port ${PORT}`));

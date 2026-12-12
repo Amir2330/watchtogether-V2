@@ -130,6 +130,9 @@ let bufSince = 0, bufReported = false;
 let restoreInfo = null;
 let kicking = false, lastKick = 0;
 let nudging = false, lastMsgAt = 0, reconnectTimer = null, flashT = null, hlsPromise = null;
+let optWant = null, optUntil = 0, stopTimer = null;
+let cid = '';
+try { cid = sessionStorage.getItem('wt_cid') || ''; if (!cid) { cid = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('wt_cid', cid); } } catch { cid = Math.random().toString(36).slice(2); }
 let blockMute = false, prevMute = false, holdUntil = 0, pending = null, queuedCmd = null;
 let myRtt = 0, playLatency = 150, playT0 = 0, needAlign = false, startTimer = null;                         // what the room looked like before the server went to sleep
 
@@ -156,7 +159,7 @@ function cmd(name, extra) {
     if (pending !== mine) return;
     pending = null;
     if (ws === mine.sock) { queuedCmd = mine; const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
-  }, 3500);
+  }, 5000);
 }
 function setBlockMute(on) {   // the device that is loading for everybody must not play sound alone
   if (on && !blockMute) { blockMute = true; prevMute = v.muted; v.muted = true; }
@@ -185,9 +188,16 @@ function dur() { return isFinite(v.duration) ? v.duration : 0; }
 function hasVideo() { return !!currentSrc && v.readyState >= 1 && !v.error; }
 function hasSrc() { return !!(v.getAttribute('src') || v.currentSrc || v.querySelector('source')); }
 
+// the room is about to pause at a shared moment: keep playing normally until then
+function stopping() { return !!(S && !S.running && S.stopAt && clockReady && serverNow() < S.stopAt); }
+function scheduleStopTimer() {
+  clearTimeout(stopTimer);
+  if (stopping()) stopTimer = setTimeout(tick, Math.max(0, S.stopAt - serverNow()) + 5);
+}
 function expectedPos() {
   if (!S) return 0;
-  let p = S.running ? S.pos + Math.max(0, serverNow() - S.anchor) / 1000 * S.rate : S.pos;
+  let p = S.running ? S.pos + Math.max(0, serverNow() - S.anchor) / 1000 * S.rate
+        : (stopping() ? S.pos - (S.stopAt - serverNow()) / 1000 * S.rate : S.pos);
   if (dur() > 0) p = Math.min(p, dur());
   return Math.max(0, p);
 }
@@ -242,11 +252,12 @@ function connect() {
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   let sock;
-  try { sock = new WebSocket(`${proto}://${location.host}/?room=${encodeURIComponent(room)}&name=${encodeURIComponent(myName)}`); }
+  try { sock = new WebSocket(`${proto}://${location.host}/?room=${encodeURIComponent(room)}&name=${encodeURIComponent(myName)}&cid=${encodeURIComponent(cid)}`); }
   catch { reconnectTimer = setTimeout(connect, 2000); return; }
   ws = sock; lastMsgAt = Date.now();
   sock.onopen = () => {
     if (ws !== sock) return;
+    lastMsgAt = Date.now();
     S = null; pingCount = 0; clockSamples.length = 0; clockReady = false;
     $('dot').classList.add('on'); $('conn').textContent = 'متصل (اتاق: ' + room + ')';
     sendPing();
@@ -276,12 +287,12 @@ function handleClosed(sock) {
 }
 // phones leave "zombie" sockets behind (lock screen, wifi <-> 4G). The server talks every second, so 10s of silence = dead.
 setInterval(() => {
-  if (ws && Date.now() - lastMsgAt > 6000) { const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
+  if (ws && Date.now() - lastMsgAt > (ws.readyState === 0 ? 15000 : 8000)) { const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
 }, 3000);
 function wake() {
   if (!myName) return;
   needAlign = true;
-  if (!ws || ws.readyState > 1) connect(); else { clockSamples.length = 0; pingCount = 0; sendPing(); }
+  if (!ws || ws.readyState > 1) connect(); else { lastMsgAt = Date.now(); clockSamples.length = 0; pingCount = 0; sendPing(); }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
 window.addEventListener('online', wake);
@@ -304,7 +315,7 @@ setInterval(() => { if (pingCount < 8) { pingCount++; sendPing(); } }, 150);
 // ---------- shared state ----------
 function onState(m) {
   if (S && (m.rev < S.rev || (m.rev === S.rev && !m.resync))) return;
-  holdUntil = 0;
+  holdUntil = 0; optUntil = 0;
   if (pending && m.rev > pending.rev) pending = null;
   if (!S) needAlign = true;                     // just connected: line up once
   S = m;
@@ -319,6 +330,7 @@ function onState(m) {
   } else show('wait', '');
   if (m.action) lastSeekAt = 0;
   scheduleStartTimer();
+  scheduleStopTimer();
   tick();
   if (queuedCmd) { const q = queuedCmd; queuedCmd = null; if (Date.now() - q.at < 20000) cmd(q.name, q.extra); }
 }
@@ -359,6 +371,12 @@ function tick() {
   const exp = expectedPos();
   const drift = v.currentTime - exp;
   const startsIn = S.running ? S.anchor - serverNow() : 0;
+
+  if (stopping()) {
+    if (Math.abs(v.playbackRate - S.rate) > 0.002) v.playbackRate = S.rate;
+    needAlign = false;
+    return;
+  }
 
   if (S.running && startsIn > playLatency + 30) {
     // Everybody starts at the same shared moment: wait, paused, on the start position.
@@ -417,7 +435,7 @@ function checkBuffering() {
 function sendReport() {
   let drift = null;
   if (S && clockReady && hasVideo()) drift = v.currentTime - expectedPos();
-  send({ type: 'report', src: currentSrc, rev: S ? S.rev : 0, playing: !v.paused, loaded: hasVideo(), buffering: bufReported, drift, duration: dur(), rtt: myRtt, err: v.error ? v.error.code : 0 });
+  send({ type: 'report', src: currentSrc, rev: S ? S.rev : 0, playing: !v.paused, rs: v.readyState, ns: v.networkState, loaded: hasVideo(), buffering: bufReported, drift, duration: dur(), rtt: myRtt, err: v.error ? v.error.code : 0 });
 }
 setInterval(sendReport, 1000);
 ['waiting', 'canplay', 'playing', 'seeking', 'seeked', 'loadedmetadata', 'emptied'].forEach(ev => v.addEventListener(ev, () => { checkBuffering(); }));
@@ -468,7 +486,8 @@ function watchLoading(src) {
 // ---------- my controls: each one is an explicit command ----------
 $('bPlay').onclick = () => {
   if (!ready()) return;
-  if (S.want) { holdUntil = performance.now() + 2500; try { v.pause(); } catch {} cmd('pause'); }   // my own video stops instantly
+  optWant = !S.want; optUntil = performance.now() + 1500;                 // the button flips at once
+  if (S.want) cmd('pause');
   else { cmd('play'); $('unlock').classList.remove('show'); unlockMedia(); }
 };
 // A tap is the permission the browser needs to let this video play by itself later (important on phones).
@@ -559,7 +578,7 @@ function fmt(t) {
 function updateUI() {
   if (!S) { $('dbg').textContent = ''; return; }
   const exp = expectedPos();
-  $('bPlay').textContent = S.want ? '⏸' : '▶';
+  $('bPlay').textContent = ((optUntil > performance.now()) ? optWant : S.want) ? '⏸' : '▶';
   if ($('rate').value !== String(S.rate)) {
     if (![...$('rate').options].some(o => o.value === String(S.rate))) {
       const o = document.createElement('option'); o.value = o.textContent = String(S.rate); o.textContent = S.rate + 'x'; $('rate').appendChild(o);
@@ -579,7 +598,7 @@ function renderUsers(users) {
   box.textContent = '';
   for (const u of users) {
     let status;
-    if (!u.loaded) status = '⚠️ ویدیو لود نشده' + (u.err ? ' (' + (ERR_TEXT[u.err] || 'خطا') + ')' : '');
+    if (!u.loaded) status = '⚠️ ویدیو لود نشده' + (u.err ? ' (' + (ERR_TEXT[u.err] || 'خطا') + ')' : '') + (u.rs != null ? ' [rs' + u.rs + ' ns' + u.ns + ']' : '');
     else if (u.buffering) status = '⏳ در حال بارگذاری';
     else if (u.drift === null) status = '…';
     else {
