@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>تماشای مشترک</title>
 <style>
   :root { --bg:#14141a; --card:#1e1e28; --accent:#ff5c8a; --text:#eee; --muted:#8a8a9a; }
@@ -120,6 +121,7 @@ let pingCount = 0;
 let lastSeekAt = 0, dragging = false;
 let bufSince = 0, bufReported = false;
 let restoreInfo = null;
+let kicking = false, lastKick = 0;
 let myRtt = 0, playLatency = 150, playT0 = 0, needAlign = false, startTimer = null;                         // what the room looked like before the server went to sleep
 
 
@@ -250,6 +252,15 @@ function scheduleStartTimer() {
 }
 
 // ---------- the sync loop: 4x per second, everyone follows the same formula ----------
+function kickLoad() {
+  if (kicking) return;
+  kicking = true;
+  const wasMuted = v.muted;
+  v.muted = true;
+  const restore = () => { v.muted = wasMuted; kicking = false; };
+  const p = v.play();
+  if (p && p.then) p.then(() => setTimeout(restore, 500)).catch(restore); else restore();
+}
 function tryPlay() {
   if (v.paused && !playT0 && v.readyState >= 3) playT0 = performance.now();
   const p = v.play();
@@ -258,8 +269,11 @@ function tryPlay() {
 function tick() {
   checkBuffering();
   updateUI();
-  // Phones often do not load a video until play() is called. Without this kick the video never loads and never plays.
-  if (S && S.want && !hasVideo() && hasSrc() && !v.error && v.paused) tryPlay();
+  // Phones often do not load a video until play() is called. Start the loading ourselves (muted, so no tap is needed).
+  if (S && !hasVideo() && hasSrc() && !v.error && v.paused) {
+    if (S.want) tryPlay();
+    else if (performance.now() - lastKick > 3000) { lastKick = performance.now(); kickLoad(); }
+  }
   if (!S || !clockReady || !hasVideo()) return;
 
   const now = performance.now();
@@ -320,7 +334,7 @@ function checkBuffering() {
 function sendReport() {
   let drift = null;
   if (S && clockReady && hasVideo()) drift = v.currentTime - expectedPos();
-  send({ type: 'report', loaded: hasVideo(), buffering: bufReported, drift, duration: dur(), rtt: myRtt });
+  send({ type: 'report', loaded: hasVideo(), buffering: bufReported, drift, duration: dur(), rtt: myRtt, err: v.error ? v.error.code : 0 });
 }
 setInterval(sendReport, 1000);
 ['waiting', 'canplay', 'playing', 'seeking', 'seeked', 'loadedmetadata', 'emptied'].forEach(ev => v.addEventListener(ev, () => { checkBuffering(); }));
@@ -343,16 +357,29 @@ function reportError(text) {
   show('note', '⚠️ ' + text);
   if (errorReported !== currentSrc) { errorReported = currentSrc; send({ type: 'notice', text }); }
 }
+const ERR_TEXT = { 1: 'قطع شد', 2: 'خطای شبکه', 3: 'فایل خراب یا کدک پشتیبانی نمیشه', 4: 'لینک باز نمیشه یا فرمتش پشتیبانی نمیشه' };
+const triedHttps = {};
 v.addEventListener('error', () => {
   if (!currentSrc || currentSrc.startsWith('file:')) return;
-  reportError('ویدیو برای من لود نشد. لینک روی اینترنت من باز نمیشه (توکن/IP/فیلتر سرور) یا فرمتش پشتیبانی نمیشه. بهتره فایل رو دانلود کنیم و با «فایل از کامپیوتر» پخش کنیم.');
+  // https page + http link: browsers block it, so try the https version of the same link once
+  if (location.protocol === 'https:' && /^http:/i.test(currentSrc) && !triedHttps[currentSrc]) {
+    triedHttps[currentSrc] = true;
+    v.src = currentSrc.replace(/^http:/i, 'https:');
+    v.load();
+    return;
+  }
+  const code = v.error ? v.error.code : 0;
+  reportError('ویدیو برای من لود نشد (' + (ERR_TEXT[code] || 'نامشخص') + '). اگه لینک روی اینترنت من فیلتره یا فرمتش ساپورت نمیشه این پیام میاد.');
 }, true);
 function watchLoading(src) {
-  setTimeout(() => {
-    if (currentSrc === src && !src.startsWith('file:') && v.readyState === 0 && !v.error) {
-      show('note', '⏳ ویدیو هنوز لود نشده. اگه چند ثانیه دیگه هم نشد، لینک برای اینترنت تو کار نمیکنه.');
-    }
-  }, 15000);
+  let tries = 0;
+  const check = () => {
+    if (currentSrc !== src || src.startsWith('file:') || v.readyState >= 1 || v.error) return;
+    tries++;
+    if (tries <= 3 && !hls) { try { v.load(); } catch {} setTimeout(check, 7000); }   // try again by itself
+    else show('note', '⏳ ویدیو هنوز لود نشده. اگه چند ثانیه دیگه هم نشد، لینک برای اینترنت تو کار نمیکنه.');
+  };
+  setTimeout(check, 7000);
 }
 
 // ---------- my controls: each one is an explicit command ----------
@@ -390,6 +417,7 @@ $('bFs').onclick = () => {
 $('load').onclick = () => {
   const src = $('src').value.trim();
   if (!src) return;
+  if (!/^https?:\/\//i.test(src)) { show('note', 'لینک باید با http:// یا https:// شروع بشه'); return; }
   cmd('load', { src });
 };
 $('unlockBtn').onclick = () => { $('unlock').classList.remove('show'); tryPlay(); };
@@ -462,7 +490,7 @@ function renderUsers(users) {
   box.textContent = '';
   for (const u of users) {
     let status;
-    if (!u.loaded) status = '⚠️ ویدیو لود نشده';
+    if (!u.loaded) status = '⚠️ ویدیو لود نشده' + (u.err ? ' (' + (ERR_TEXT[u.err] || 'خطا') + ')' : '');
     else if (u.buffering) status = '⏳ در حال بارگذاری';
     else if (u.drift === null) status = '…';
     else {

@@ -97,7 +97,7 @@ function usersMsg(room) {
   return {
     type: 'users',
     users: [...room.clients].map(c => ({
-      id: c.id, name: c.name, loaded: c.loaded, buffering: c.buffering && !c.forced, drift: c.drift,
+      id: c.id, name: c.name, loaded: c.loaded, err: c.err, buffering: c.buffering && !c.forced, drift: c.drift,
     })),
   };
 }
@@ -113,6 +113,7 @@ wss.on('connection', (ws, req) => {
   ws.bufSince = 0;
   ws.drift = null;
   ws.rtt = 0;
+  ws.err = 0;
   ws.isAlive = true;
 
   commit(room);
@@ -139,6 +140,7 @@ wss.on('connection', (ws, req) => {
     // periodic status of this client's own video
     if (m.type === 'report') {
       ws.loaded = !!m.loaded;
+      ws.err = Number.isInteger(m.err) ? m.err : 0;
       if (typeof m.rtt === 'number' && isFinite(m.rtt)) ws.rtt = Math.max(0, Math.min(5000, m.rtt));
       ws.drift = (typeof m.drift === 'number' && isFinite(m.drift)) ? m.drift : null;
       if (typeof m.duration === 'number' && isFinite(m.duration) && m.duration > 0 && room.duration === 0) {
@@ -193,6 +195,9 @@ wss.on('connection', (ws, req) => {
       switch (m.cmd) {
         case 'load':
           if (typeof m.src !== 'string' || !m.src.trim()) return;
+          if (!/^(https?:\/\/|file:)/i.test(m.src.trim())) {
+            return sendTo(ws, { type: 'event', text: 'لینک باید با http:// یا https:// شروع بشه' });
+          }
           room.src = m.src.trim().slice(0, 2000);
           room.pos = 0; room.want = false; room.duration = 0;
           for (const c of room.clients) { c.buffering = false; c.forced = false; c.loaded = false; c.drift = null; }
