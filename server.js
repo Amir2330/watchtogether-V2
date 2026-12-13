@@ -107,7 +107,7 @@ function usersMsg(room) {
   return {
     type: 'users',
     users: [...room.clients].map(c => ({
-      id: c.id, name: c.name, playing: !!c.playing, rs: c.rs, ns: c.ns, loaded: c.loaded, err: c.err, buffering: c.buffering && !c.forced, drift: c.drift,
+      id: c.id, name: c.name, playing: !!c.playing, rs: c.rs, ns: c.ns, loaded: c.loaded, err: c.err, buffering: c.buffering && !c.forced, drift: c.drift === null ? null : Math.round(c.drift * 10) / 10,
     })),
   };
 }
@@ -287,7 +287,7 @@ setInterval(() => {
       broadcast(room, { action: 'end' });
     }
     for (const c of room.clients) {
-      if (c.buffering && !c.forced && Date.now() - c.bufSince > 6000) {
+      if (c.buffering && !c.forced && Date.now() - c.bufSince > 12000) {
         const before = isRunning(room);
         commit(room);
         c.forced = true;                    // never let one stuck person freeze everybody forever
@@ -299,7 +299,10 @@ setInterval(() => {
 }, 250);
 
 setInterval(() => {
-  for (const room of rooms.values()) toAll(room, usersMsg(room));
+  for (const room of rooms.values()) {
+    const msg = usersMsg(room), sig = JSON.stringify(msg.users);
+    if (sig !== room.usersSig || Date.now() - (room.usersAt || 0) > 4000) { room.usersSig = sig; room.usersAt = Date.now(); toAll(room, msg); }
+  }
 }, 1000);
 
 // drop dead connections (mobile networks / tunnels)

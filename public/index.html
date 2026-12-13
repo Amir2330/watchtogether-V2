@@ -131,6 +131,7 @@ let restoreInfo = null;
 let kicking = false, lastKick = 0;
 let nudging = false, lastMsgAt = 0, reconnectTimer = null, flashT = null, hlsPromise = null;
 let optWant = null, optUntil = 0, stopTimer = null;
+let retryN = 0, retryT = null, lastPlaying = false, lastLoaded = false;
 let cid = '';
 try { cid = sessionStorage.getItem('wt_cid') || ''; if (!cid) { cid = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('wt_cid', cid); } } catch { cid = Math.random().toString(36).slice(2); }
 let blockMute = false, prevMute = false, holdUntil = 0, pending = null, queuedCmd = null;
@@ -232,7 +233,15 @@ function loadSource(src) {
     if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src; v.load(); }
     else loadHls().then(ok => {
       if (currentSrc !== src) return;
-      if (ok && window.Hls && Hls.isSupported()) { hls = new Hls(); hls.loadSource(src); hls.attachMedia(v); }
+      if (ok && window.Hls && Hls.isSupported()) {
+        hls = new Hls({ maxBufferLength: 60, maxMaxBufferLength: 120, maxBufferSize: 150 * 1000 * 1000, backBufferLength: 30 });
+        hls.on(Hls.Events.ERROR, (ev, d) => {           // network hiccup: keep trying instead of dying
+          if (!d || !d.fatal) return;
+          if (d.type === Hls.ErrorTypes.NETWORK_ERROR) setTimeout(() => { try { hls && hls.startLoad(); } catch {} }, 1500);
+          else if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch {} }
+        });
+        hls.loadSource(src); hls.attachMedia(v);
+      }
       else { v.src = src; v.load(); }
     });
   } else if (/\.mkv(\?|$)/i.test(src)) {
@@ -281,8 +290,9 @@ function handleClosed(sock) {
   ws = null;
   if (S && S.src) restoreInfo = { src: S.src, pos: expectedPos(), rate: S.rate };
   S = null;
-  try { v.pause(); } catch {}
-  $('dot').classList.remove('on'); $('conn').textContent = 'قطع شد، تلاش مجدد... (اگه سرور خواب بود تا یک دقیقه طول میکشه)';
+  // The video itself does NOT come through our server, so a dropped connection must not stop it.
+  // It keeps playing on its own; when we are back, the shared state only nudges it into place (no scene is skipped).
+  $('dot').classList.remove('on'); $('conn').textContent = 'قطع شد، تلاش مجدد... (ویدیو ادامه میده؛ اگه سرور خواب بود تا یک دقیقه طول میکشه)';
   reconnectTimer = setTimeout(connect, 2000);
 }
 // phones leave "zombie" sockets behind (lock screen, wifi <-> 4G). The server talks every second, so 10s of silence = dead.
@@ -308,7 +318,7 @@ function onPong(m) {
   myRtt = best.rtt;
   clockReady = true;
 }
-setInterval(() => { if (pingCount++ >= 8) sendPing(); }, 5000);
+setInterval(() => { if (pingCount++ >= 8) sendPing(); }, 10000);
 // fast burst right after connecting so the clock is correct within a second
 setInterval(() => { if (pingCount < 8) { pingCount++; sendPing(); } }, 150);
 
@@ -360,6 +370,7 @@ function tick() {
   checkBuffering();
   updateUI();
   setBlockMute(!!(S && !S.running && S.want && bufReported));
+  { const pl = !v.paused, ld = hasVideo(); if (pl !== lastPlaying || ld !== lastLoaded) { lastPlaying = pl; lastLoaded = ld; sendReport(); } }
   // Phones often do not load a video until play() is called. Start the loading ourselves (muted, so no tap is needed).
   if (S && !hasVideo() && hasSrc() && !v.error && v.paused) {
     if (S.want) tryPlay();
@@ -437,7 +448,7 @@ function sendReport() {
   if (S && clockReady && hasVideo()) drift = v.currentTime - expectedPos();
   send({ type: 'report', src: currentSrc, rev: S ? S.rev : 0, playing: !v.paused, rs: v.readyState, ns: v.networkState, loaded: hasVideo(), buffering: bufReported, drift, duration: dur(), rtt: myRtt, err: v.error ? v.error.code : 0 });
 }
-setInterval(sendReport, 1000);
+setInterval(sendReport, 2000);
 ['waiting', 'canplay', 'playing', 'seeking', 'seeked', 'loadedmetadata', 'emptied'].forEach(ev => v.addEventListener(ev, () => { checkBuffering(); }));
 v.addEventListener('playing', () => {
   $('unlock').classList.remove('show');
@@ -448,7 +459,7 @@ v.addEventListener('playing', () => {
 });
 v.addEventListener('pause', () => { playT0 = 0; });
 v.addEventListener('loadedmetadata', () => {
-  needAlign = true;
+  needAlign = true; retryN = 0;
   if (!currentSrc.startsWith('file:') || localFileName === currentSrc) show('note', '');
   tick();
 });
@@ -470,8 +481,18 @@ v.addEventListener('error', () => {
     return;
   }
   const code = v.error ? v.error.code : 0;
+  if (retryLoad()) return;
   reportError('ویدیو برای من لود نشد (' + (ERR_TEXT[code] || 'نامشخص') + '). اگه لینک روی اینترنت من فیلتره یا فرمتش ساپورت نمیشه این پیام میاد.');
 }, true);
+function retryLoad() {
+  if (!currentSrc || currentSrc.startsWith('file:') || retryN >= 8) return false;
+  retryN++;
+  show('note', '⏳ اتصال به ویدیو قطع شد؛ دوباره تلاش میکنم (' + retryN + ')...');
+  clearTimeout(retryT);
+  const s = currentSrc;
+  retryT = setTimeout(() => { if (currentSrc !== s) return; currentSrc = ''; loadSource(s); }, Math.min(1000 * retryN, 5000));
+  return true;
+}
 function watchLoading(src) {
   let tries = 0;
   const check = () => {
