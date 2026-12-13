@@ -132,9 +132,10 @@ let kicking = false, lastKick = 0;
 let nudging = false, lastMsgAt = 0, reconnectTimer = null, flashT = null, hlsPromise = null;
 let optWant = null, optUntil = 0, stopTimer = null;
 let retryN = 0, retryT = null, lastPlaying = false, lastLoaded = false;
+let outbox = [], failN = 0;
 let cid = '';
 try { cid = sessionStorage.getItem('wt_cid') || ''; if (!cid) { cid = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('wt_cid', cid); } } catch { cid = Math.random().toString(36).slice(2); }
-let blockMute = false, prevMute = false, holdUntil = 0, pending = null, queuedCmd = null;
+let blockMute = false, prevMute = false, holdUntil = 0, pending = null;
 let myRtt = 0, playLatency = 150, playT0 = 0, needAlign = false, startTimer = null;                         // what the room looked like before the server went to sleep
 
 
@@ -145,12 +146,12 @@ function show(id, text) {
 }
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function flash(t) {
-  show('note', '⏳ ' + t); clearTimeout(flashT);
-  flashT = setTimeout(() => { if ($('note').textContent.indexOf('⏳ هنوز') === 0) show('note', ''); }, 3500);
+  const txt = '⏳ ' + t; show('note', txt); clearTimeout(flashT);
+  flashT = setTimeout(() => { if ($('note').textContent === txt) show('note', ''); }, 4500);
 }
 function ready() { if (S) return true; flash('هنوز به اتاق وصل نشدی؛ چند ثانیه صبر کن...'); return false; }
 function cmd(name, extra) {
-  if (!ws || ws.readyState !== 1) { flash('هنوز به اتاق وصل نشدی؛ چند ثانیه صبر کن...'); return; }
+  if (!ws || ws.readyState !== 1) { offlineCmd(name, extra); return; }
   send({ type: 'cmd', cmd: name, ...extra });
   if (name === 'load') return;
   // Delivery check: every command must produce a new room state within 3.5 s. If not, the connection is dead:
@@ -159,8 +160,47 @@ function cmd(name, extra) {
   setTimeout(() => {
     if (pending !== mine) return;
     pending = null;
-    if (ws === mine.sock) { queuedCmd = mine; const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
+    if (ws === mine.sock) { queueOutbox(mine); const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
   }, 5000);
+}
+// ---- bad network: the buttons must never be dead ----
+// 1) apply the command on this device at once (so it feels instant), 2) send it over plain HTTP,
+// 3) if even that fails, keep it and send it the moment the websocket is back.
+function localApply(name, extra) {
+  if (!S) return;
+  const t = expectedPos(), now = serverNow();
+  if (name === 'pause') S = { ...S, want: false, running: false, pos: t, anchor: now, stopAt: 0 };
+  else if (name === 'play') S = { ...S, want: true, running: true, pos: t, anchor: now, stopAt: 0 };
+  else if (name === 'seek' && extra && isFinite(extra.time)) S = { ...S, pos: Math.max(0, extra.time), anchor: now };
+  else if (name === 'rate' && extra && extra.rate > 0) S = { ...S, pos: t, anchor: now, rate: extra.rate };
+  else return;
+  lastSeekAt = 0; optUntil = 0; tick();
+}
+function httpSend(item) {
+  let ctl = null, t = null;
+  try { ctl = new AbortController(); t = setTimeout(() => ctl.abort(), 6000); } catch {}
+  return fetch('/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined,
+    body: JSON.stringify({ room, name: myName, cid, cmd: item.name, ...item.extra }) })
+    .then(r => { clearTimeout(t); return r.ok; }).catch(() => { clearTimeout(t); return false; });
+}
+function queueOutbox(item) {
+  const grp = n => (n === 'play' || n === 'pause') ? 'pp' : n;        // only the latest play/pause (seek, rate...) matters
+  outbox = outbox.filter(o => grp(o.name) !== grp(item.name));
+  outbox.push(item);
+}
+function flushOutbox() {
+  const items = outbox; outbox = [];
+  for (const o of items) if (Date.now() - o.at < 30000) cmd(o.name, o.extra);
+}
+function offlineCmd(name, extra) {
+  if (!S && name !== 'load') { flash('هنوز به اتاق وصل نشدی؛ چند ثانیه صبر کن...'); return; }
+  localApply(name, extra);
+  const item = { name, extra, at: Date.now() };
+  httpSend(item).then(ok => {
+    if (ok) return;
+    queueOutbox(item);
+    flash('اتصال ضعیفه؛ فرمانت ذخیره شد و به‌محض وصل شدن برای همه اعمال میشه');
+  });
 }
 function setBlockMute(on) {   // the device that is loading for everybody must not play sound alone
   if (on && !blockMute) { blockMute = true; prevMute = v.muted; v.muted = true; }
@@ -267,9 +307,10 @@ function connect() {
   sock.onopen = () => {
     if (ws !== sock) return;
     lastMsgAt = Date.now();
-    S = null; pingCount = 0; clockSamples.length = 0; clockReady = false;
+    if (S) S.rev = -1; pingCount = 0; clockSamples.length = 0; failN = 0;     // keep the old state: it is replaced by the first fresh one
     $('dot').classList.add('on'); $('conn').textContent = 'متصل (اتاق: ' + room + ')';
     sendPing();
+    flushOutbox();
   };
   sock.onclose = () => handleClosed(sock);
   sock.onerror = () => {};
@@ -289,11 +330,11 @@ function handleClosed(sock) {
   if (ws !== sock) return;
   ws = null;
   if (S && S.src) restoreInfo = { src: S.src, pos: expectedPos(), rate: S.rate };
-  S = null;
+  // S is kept: the room clock keeps running locally while we are offline, so buttons and playback stay alive.
   // The video itself does NOT come through our server, so a dropped connection must not stop it.
   // It keeps playing on its own; when we are back, the shared state only nudges it into place (no scene is skipped).
   $('dot').classList.remove('on'); $('conn').textContent = 'قطع شد، تلاش مجدد... (ویدیو ادامه میده؛ اگه سرور خواب بود تا یک دقیقه طول میکشه)';
-  reconnectTimer = setTimeout(connect, 2000);
+  reconnectTimer = setTimeout(connect, Math.min(4000, 600 + failN++ * 500));
 }
 // phones leave "zombie" sockets behind (lock screen, wifi <-> 4G). The server talks every second, so 10s of silence = dead.
 setInterval(() => {
@@ -327,7 +368,7 @@ function onState(m) {
   if (S && (m.rev < S.rev || (m.rev === S.rev && !m.resync))) return;
   holdUntil = 0; optUntil = 0;
   if (pending && m.rev > pending.rev) pending = null;
-  if (!S) needAlign = true;                     // just connected: line up once
+  if (!S || S.rev === -1) needAlign = true;     // just (re)connected: line up once
   S = m;
   if (m.src) restoreInfo = null;
   else if (restoreInfo) { send({ type: 'restore', ...restoreInfo }); restoreInfo = null; }   // server woke up empty: put the room back
@@ -342,7 +383,6 @@ function onState(m) {
   scheduleStartTimer();
   scheduleStopTimer();
   tick();
-  if (queuedCmd) { const q = queuedCmd; queuedCmd = null; if (Date.now() - q.at < 20000) cmd(q.name, q.extra); }
 }
 function scheduleStartTimer() {
   clearTimeout(startTimer);
