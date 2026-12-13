@@ -108,6 +108,11 @@
 </div>
 <div id="unlock" class="overlay"><button id="unlockBtn" style="font-size:20px;padding:18px 28px">برای ادامه ضربه بزن ▶</button></div>
 
+<div id="dbgwrap" style="margin:14px 0 30px;font-size:12px;opacity:.9">
+  <a href="#dbg" id="dbgToggle" style="color:inherit">🐞 لاگ عیب‌یابی (برای فرستادن به من)</a>
+  <span id="dbgBtns" style="display:none"> <button id="dbgCopy" style="min-height:32px;padding:2px 10px">کپی</button></span>
+  <pre id="dbgLog" style="display:none;direction:ltr;text-align:left;max-height:260px;overflow:auto;background:#0006;padding:8px;border-radius:8px;white-space:pre-wrap;font-size:11px"></pre>
+</div>
 <script>
 /*
   The browser's own controls are gone. Every button sends an explicit command to the server,
@@ -115,6 +120,14 @@
   Video events NEVER send anything to the server.
 */
 const $ = id => document.getElementById(id);
+const T0 = Date.now(), DBG = []; let lastWhy = '';
+function dlog(msg) {
+  DBG.push(((Date.now() - T0) / 1000).toFixed(2).padStart(7) + 's  ' + msg);
+  if (DBG.length > 500) DBG.shift();
+  const el = document.getElementById('dbgLog');
+  if (el && el.style.display !== 'none') { el.textContent = DBG.join('\n'); el.scrollTop = el.scrollHeight; }
+}
+function why(r) { lastWhy = r; }
 window.addEventListener('error', e => { try { const n = document.getElementById('note'); n.textContent = '⚠️ خطای برنامه: ' + (e.message || ''); n.style.display = 'block'; } catch {} });
 const v = $('v');
 const room = new URLSearchParams(location.search).get('room') || 'default';
@@ -150,17 +163,21 @@ function flash(t) {
   flashT = setTimeout(() => { if ($('note').textContent === txt) show('note', ''); }, 4500);
 }
 function ready() { if (S) return true; flash('هنوز به اتاق وصل نشدی؛ چند ثانیه صبر کن...'); return false; }
-function cmd(name, extra) {
-  if (!ws || ws.readyState !== 1) { offlineCmd(name, extra); return; }
-  send({ type: 'cmd', cmd: name, ...extra });
+let cmdSeq = 0;
+function nextSeq() { cmdSeq = Math.max(Date.now(), cmdSeq + 1); return cmdSeq; }   // numbers increase, so the server can ignore a late older command
+function cmd(name, extra, seq) {
+  seq = seq || nextSeq();
+  if (!ws || ws.readyState !== 1) { offlineCmd(name, extra, seq); return; }
+  dlog('send ' + name + ' via websocket');
+  send({ type: 'cmd', cmd: name, seq, ...extra });
   if (name === 'load') return;
   // Delivery check: every command must produce a new room state within 3.5 s. If not, the connection is dead:
   // drop it, reconnect, and send the command again (play / pause / seek are safe to repeat).
-  const mine = pending = { name, extra, at: Date.now(), rev: S ? S.rev : 0, sock: ws };
+  const mine = pending = { name, extra, seq, at: Date.now(), rev: S ? S.rev : 0, sock: ws };
   setTimeout(() => {
     if (pending !== mine) return;
     pending = null;
-    if (ws === mine.sock) { queueOutbox(mine); const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
+    if (ws === mine.sock) { dlog('NO ANSWER to ' + mine.name + ' for 5s -> connection is dead, reconnecting and sending it again'); queueOutbox(mine); const dead = ws; try { dead.close(); } catch {} handleClosed(dead, 'no answer to command'); }
   }, 5000);
 }
 // ---- bad network: the buttons must never be dead ----
@@ -180,7 +197,7 @@ function httpSend(item) {
   let ctl = null, t = null;
   try { ctl = new AbortController(); t = setTimeout(() => ctl.abort(), 6000); } catch {}
   return fetch('/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined,
-    body: JSON.stringify({ room, name: myName, cid, cmd: item.name, ...item.extra }) })
+    body: JSON.stringify({ room, name: myName, cid, cmd: item.name, seq: item.seq, ...item.extra }) })
     .then(r => { clearTimeout(t); return r.ok; }).catch(() => { clearTimeout(t); return false; });
 }
 function queueOutbox(item) {
@@ -190,13 +207,15 @@ function queueOutbox(item) {
 }
 function flushOutbox() {
   const items = outbox; outbox = [];
-  for (const o of items) if (Date.now() - o.at < 30000) cmd(o.name, o.extra);
+  for (const o of items) if (Date.now() - o.at < 30000) { dlog('sending saved ' + o.name); cmd(o.name, o.extra, o.seq); }
 }
-function offlineCmd(name, extra) {
+function offlineCmd(name, extra, seq) {
   if (!S && name !== 'load') { flash('هنوز به اتاق وصل نشدی؛ چند ثانیه صبر کن...'); return; }
   localApply(name, extra);
-  const item = { name, extra, at: Date.now() };
+  const item = { name, extra, seq, at: Date.now() };
+  dlog('websocket is down -> ' + name + ' applied here, sending over HTTP');
   httpSend(item).then(ok => {
+    dlog('HTTP ' + name + ': ' + (ok ? 'delivered' : 'FAILED, kept to send when websocket is back'));
     if (ok) return;
     queueOutbox(item);
     flash('اتصال ضعیفه؛ فرمانت ذخیره شد و به‌محض وصل شدن برای همه اعمال میشه');
@@ -230,15 +249,16 @@ function hasVideo() { return !!currentSrc && v.readyState >= 1 && !v.error; }
 function hasSrc() { return !!(v.getAttribute('src') || v.currentSrc || v.querySelector('source')); }
 
 // the room is about to pause at a shared moment: keep playing normally until then
-function stopping() { return !!(S && !S.running && S.stopAt && clockReady && serverNow() < S.stopAt); }
+let stopLocalAt = 0;      // when (on THIS device's clock) the shared pause happens; capped, so a wrong clock can never keep it playing
+function stopping() { return !!(S && !S.running && S.stopAt && performance.now() < stopLocalAt); }
 function scheduleStopTimer() {
   clearTimeout(stopTimer);
-  if (stopping()) stopTimer = setTimeout(tick, Math.max(0, S.stopAt - serverNow()) + 5);
+  if (stopping()) stopTimer = setTimeout(tick, Math.max(0, stopLocalAt - performance.now()) + 5);
 }
 function expectedPos() {
   if (!S) return 0;
   let p = S.running ? S.pos + Math.max(0, serverNow() - S.anchor) / 1000 * S.rate
-        : (stopping() ? S.pos - (S.stopAt - serverNow()) / 1000 * S.rate : S.pos);
+        : (stopping() ? S.pos - Math.max(0, stopLocalAt - performance.now()) / 1000 * S.rate : S.pos);
   if (dur() > 0) p = Math.min(p, dur());
   return Math.max(0, p);
 }
@@ -306,13 +326,13 @@ function connect() {
   ws = sock; lastMsgAt = Date.now();
   sock.onopen = () => {
     if (ws !== sock) return;
-    lastMsgAt = Date.now();
+    lastMsgAt = Date.now(); dlog('connected');
     if (S) S.rev = -1; pingCount = 0; clockSamples.length = 0; failN = 0;     // keep the old state: it is replaced by the first fresh one
     $('dot').classList.add('on'); $('conn').textContent = 'متصل (اتاق: ' + room + ')';
     sendPing();
     flushOutbox();
   };
-  sock.onclose = () => handleClosed(sock);
+  sock.onclose = e => handleClosed(sock, 'closed by network (code ' + (e && e.code) + ')');
   sock.onerror = () => {};
   sock.onmessage = e => {
     if (ws !== sock) return;
@@ -326,8 +346,9 @@ function connect() {
     else if (m.type === 'chat') addLog(m.name + ': ' + m.text, false);
   };
 }
-function handleClosed(sock) {
+function handleClosed(sock, reason) {
   if (ws !== sock) return;
+  dlog('CONNECTION LOST: ' + (reason || 'closed by network'));
   ws = null;
   if (S && S.src) restoreInfo = { src: S.src, pos: expectedPos(), rate: S.rate };
   // S is kept: the room clock keeps running locally while we are offline, so buttons and playback stay alive.
@@ -338,7 +359,7 @@ function handleClosed(sock) {
 }
 // phones leave "zombie" sockets behind (lock screen, wifi <-> 4G). The server talks every second, so 10s of silence = dead.
 setInterval(() => {
-  if (ws && Date.now() - lastMsgAt > (ws.readyState === 0 ? 15000 : 8000)) { const dead = ws; try { dead.close(); } catch {} handleClosed(dead); }
+  if (ws && Date.now() - lastMsgAt > (ws.readyState === 0 ? 15000 : 8000)) { const dead = ws; try { dead.close(); } catch {} handleClosed(dead, 'no message from server for ' + Math.round((Date.now() - lastMsgAt) / 1000) + 's'); }
 }, 3000);
 function wake() {
   if (!myName) return;
@@ -358,6 +379,7 @@ function onPong(m) {
   clockOffset = best.offset;
   myRtt = best.rtt;
   clockReady = true;
+  if (rtt > 800) dlog('slow network: ping ' + rtt + 'ms');
 }
 setInterval(() => { if (pingCount++ >= 8) sendPing(); }, 10000);
 // fast burst right after connecting so the clock is correct within a second
@@ -365,7 +387,8 @@ setInterval(() => { if (pingCount < 8) { pingCount++; sendPing(); } }, 150);
 
 // ---------- shared state ----------
 function onState(m) {
-  if (S && (m.rev < S.rev || (m.rev === S.rev && !m.resync))) return;
+  if (S && (m.rev < S.rev || (m.rev === S.rev && !m.resync))) { dlog('state rev ' + m.rev + ' ignored (old)'); return; }
+  dlog('STATE rev=' + m.rev + ' want=' + m.want + ' running=' + m.running + (m.stopAt ? ' stopIn=' + Math.round(m.stopAt - serverNow()) + 'ms' : '') + (m.action ? ' ← ' + (m.by || '') + ' ' + m.action : '') + (m.resync ? ' (resync)' : ''));
   holdUntil = 0; optUntil = 0;
   if (pending && m.rev > pending.rev) pending = null;
   if (!S || S.rev === -1) needAlign = true;     // just (re)connected: line up once
@@ -380,6 +403,7 @@ function onState(m) {
     show('wait', '⏳ منتظر ' + m.waiting.join('، ') + ' (ویدیو در حال بارگذاری است)...');
   } else show('wait', '');
   if (m.action) lastSeekAt = 0;
+  stopLocalAt = (m.stopAt && clockReady) ? performance.now() + Math.min(1200, Math.max(0, m.stopAt - serverNow())) : 0;
   scheduleStartTimer();
   scheduleStopTimer();
   tick();
@@ -387,7 +411,7 @@ function onState(m) {
 function scheduleStartTimer() {
   clearTimeout(startTimer);
   if (!S || !S.running || !clockReady) return;
-  const ms = S.anchor - serverNow() - playLatency;       // call play() early by the device's own start-up delay
+  const ms = Math.min(2500, S.anchor - serverNow()) - playLatency;       // call play() early by the device's own start-up delay
   if (ms > 0) startTimer = setTimeout(() => { if (S && S.running && hasVideo() && v.paused) tryPlay(); }, ms);
 }
 
@@ -421,7 +445,7 @@ function tick() {
   const now = performance.now();
   const exp = expectedPos();
   const drift = v.currentTime - exp;
-  const startsIn = S.running ? S.anchor - serverNow() : 0;
+  const startsIn = S.running ? Math.min(2500, S.anchor - serverNow()) : 0;
 
   if (stopping()) {
     if (Math.abs(v.playbackRate - S.rate) > 0.002) v.playbackRate = S.rate;
@@ -431,7 +455,7 @@ function tick() {
 
   if (S.running && startsIn > playLatency + 30) {
     // Everybody starts at the same shared moment: wait, paused, on the start position.
-    if (!v.paused) v.pause();
+    if (!v.paused) { why('waiting for the shared start moment'); v.pause(); }
     if (!v.seeking && Math.abs(v.currentTime - S.pos) > 0.2 && now - lastSeekAt > 800) {
       lastSeekAt = now;
       try { v.currentTime = S.pos; } catch {}
@@ -441,14 +465,14 @@ function tick() {
   }
 
   if (S.running) {
-    if (v.paused && now > holdUntil) tryPlay();
+    if (v.paused && now > holdUntil) { why('room is playing'); tryPlay(); }
     // Gentle correction: small drift -> tiny speed change (unnoticeable); big drift -> one jump.
     let rate = S.rate;
     if (!v.seeking && v.readyState >= 3) {
       const ad = Math.abs(drift);
       if ((needAlign && ad > 0.3) || ad > 1.5) {
         if (now - lastSeekAt > 2500) {
-          lastSeekAt = now; nudging = false;
+          lastSeekAt = now; nudging = false; dlog('JUMP ' + drift.toFixed(2) + 's to catch up with the room');
           try { v.currentTime = Math.min(exp + 0.3, dur() || exp + 0.3); } catch {}
         }
       } else if (ad > 0.08 || (nudging && ad > 0.04)) {
@@ -464,7 +488,7 @@ function tick() {
     if (iAmBlocking) {
       if (v.paused) tryPlay();
     } else {
-      if (!v.paused) v.pause();
+      if (!v.paused) { why('room is paused'); v.pause(); }
       if (!v.seeking && Math.abs(drift) > 0.25 && now - lastSeekAt > 1000) {
         lastSeekAt = now;
         try { v.currentTime = exp; } catch {}
@@ -545,18 +569,38 @@ function watchLoading(src) {
 }
 
 // ---------- my controls: each one is an explicit command ----------
+$('dbgToggle').onclick = e => {
+  e.preventDefault();
+  const el = $('dbgLog'), open = el.style.display === 'none';
+  el.style.display = open ? 'block' : 'none'; $('dbgBtns').style.display = open ? 'inline' : 'none';
+  if (open) { el.textContent = DBG.join('\n'); el.scrollTop = el.scrollHeight; }
+};
+$('dbgCopy').onclick = () => {
+  const txt = 'UA: ' + navigator.userAgent + '\n' + DBG.join('\n');
+  const done = () => { $('dbgCopy').textContent = 'کپی شد ✓'; setTimeout(() => { $('dbgCopy').textContent = 'کپی'; }, 1500); };
+  try { navigator.clipboard.writeText(txt).then(done, () => { const r = document.createRange(); r.selectNodeContents($('dbgLog')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }); }
+  catch { const r = document.createRange(); r.selectNodeContents($('dbgLog')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+};
+['play', 'pause', 'waiting', 'stalled'].forEach(ev => v.addEventListener(ev, () => dlog('video ' + ev.toUpperCase() + ' @' + v.currentTime.toFixed(1) + (ev === 'play' || ev === 'pause' ? '   (because: ' + (lastWhy || '?') + ')' : ''))));
 $('bPlay').onclick = () => {
   if (!ready()) return;
-  optWant = !S.want; optUntil = performance.now() + 1500;                 // the button flips at once
-  if (S.want) cmd('pause');
-  else { cmd('play'); $('unlock').classList.remove('show'); unlockMedia(); }
+  const w = (optUntil > performance.now()) ? optWant : S.want;            // what the button shows right now
+  dlog('PRESS ' + (w ? 'PAUSE' : 'PLAY') + ' | room: want=' + S.want + ' running=' + S.running + ' | websocket ' + (ws && ws.readyState === 1 ? 'up' : 'DOWN') + ' | ping ' + Math.round(myRtt) + 'ms');
+  optWant = !w; optUntil = performance.now() + 6000;                      // the button flips at once and stays until the server answers
+  if (w) { holdUntil = performance.now() + 5000; why('I pressed pause'); try { v.pause(); } catch {} cmd('pause'); }   // my own video stops at once
+  else { holdUntil = 0; cmd('play'); $('unlock').classList.remove('show'); unlockMedia(); }
 };
 // A tap is the permission the browser needs to let this video play by itself later (important on phones).
 let mediaUnlocked = false;
 function unlockMedia() {
+  // The browser only allows sound after a tap. This must NEVER change what the room is doing: the first tap on a device
+  // used to restart the video right after the person had pressed pause (so pause "did not work" the first time).
   if (mediaUnlocked || !hasSrc()) return;
+  if (performance.now() < holdUntil) return;                 // the person just pressed pause: leave the video alone
+  if (!v.paused) { mediaUnlocked = true; return; }           // already playing: the browser already allows it
+  dlog('first tap: unlocking sound');
   const p = v.play();
-  if (p && p.then) p.then(() => { mediaUnlocked = true; if (!(S && S.running)) v.pause(); }).catch(() => {});
+  if (p && p.then) p.then(() => { mediaUnlocked = true; if (!(S && S.running) || stopping()) { why('unlock finished, room is paused'); v.pause(); } }).catch(() => {});
 }
 ['touchend', 'click'].forEach(ev => document.addEventListener(ev, unlockMedia, { passive: true }));
 $('bBack').onclick = () => { if (ready()) cmd('seek', { time: Math.max(0, expectedPos() - 10) }); };

@@ -4,6 +4,8 @@ const path = require('path');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
+const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);   // shows up in Render > Logs
+const short = s => (s || '').slice(0, 6);
 const INDEX = path.join(__dirname, 'public', 'index.html');
 const INDEX2 = path.join(__dirname, 'index.html');   // fallback if index.html was uploaded next to server.js
 
@@ -18,11 +20,20 @@ const server = http.createServer((req, res) => {
       let m; try { m = JSON.parse(body); } catch { res.writeHead(400); return res.end('bad'); }
       const room = m && typeof m.room === 'string' ? rooms.get(m.room.slice(0, 50)) : null;
       if (!room || typeof m.cmd !== 'string') { res.writeHead(404); return res.end('no room'); }
-      const actor = { name: String(m.name || '').trim().slice(0, 20) || 'مهمان', readyState: 3 };
-      applyCmd(room, actor, { type: 'cmd', cmd: m.cmd, src: m.src, time: m.time, rate: m.rate });
+      const actor = { name: String(m.name || '').trim().slice(0, 20) || 'مهمان', cid: String(m.cid || '').slice(0, 60), readyState: 3 };
+      applyCmd(room, actor, { type: 'cmd', cmd: m.cmd, seq: m.seq, src: m.src, time: m.time, rate: m.rate });
       res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok');
     });
     return;
+  }
+  if (req.url.startsWith('/debug')) {       // open  https://YOUR-SITE/debug  to see every room right now
+    const out = [...rooms.values()].map(r => ({
+      room: r.id, src: r.src.slice(0, 60), want: r.want, running: isRunning(r), pos: +posNow(r).toFixed(1), rate: r.rate,
+      stopInMs: Math.max(0, r.stopAt - Date.now()),
+      clients: [...r.clients].map(c => ({ name: c.name, cid: short(c.cid), connectedSec: Math.round((Date.now() - c.joinedAt) / 1000), rttMs: Math.round(c.rtt), playing: !!c.playing, loaded: c.loaded, buffering: c.buffering && !c.forced, forced: c.forced, drift: c.drift })),
+    }));
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ time: new Date().toISOString(), rooms: out }, null, 2));
   }
   if (req.url.startsWith('/favicon')) { res.writeHead(204); return res.end(); }
   fs.readFile(INDEX, (err0, data0) => fs.readFile(err0 ? INDEX2 : INDEX, (err, data) => {
@@ -50,7 +61,7 @@ let nextId = 1;
 */
 function getRoom(id) {
   if (!rooms.has(id)) {
-    rooms.set(id, { id, clients: new Set(), src: '', want: false, pos: 0, anchor: Date.now(), rate: 1, duration: 0, rev: 0, stopAt: 0 });
+    rooms.set(id, { id, clients: new Set(), src: '', want: false, pos: 0, anchor: Date.now(), rate: 1, duration: 0, rev: 0, stopAt: 0, seq: new Map() });
   }
   return rooms.get(id);
 }
@@ -128,6 +139,11 @@ function usersMsg(room) {
 
 // The ONLY way to change the shared state. `ws` is the actor (a websocket, or a name-only object for the HTTP fallback).
 function applyCmd(room, ws, m) {
+    const via = ws.readyState === 3 ? 'http' : 'ws';
+    if (ws.cid && Number.isFinite(m.seq)) {
+      if (m.seq <= (room.seq.get(ws.cid) || 0)) { log('CMD ignored (older than one already applied)', ws.name, m.cmd, 'via', via); return; }
+      room.seq.set(ws.cid, m.seq);
+    }
     const wasRunning = isRunning(room);
     commit(room);
     room.stopAt = 0;
@@ -172,6 +188,7 @@ function applyCmd(room, ws, m) {
     const nowRunning = isRunning(room);
     if (nowRunning && (!wasRunning || m.cmd === 'seek' || m.cmd === 'sync')) scheduleStart(room);
     broadcast(room, { by: ws.name, action: m.cmd });
+    log('CMD', ws.name, m.cmd, 'via', via, '| want=' + room.want, 'running=' + isRunning(room), 'pos=' + room.pos.toFixed(1), room.stopAt > Date.now() ? 'stop in ' + (room.stopAt - Date.now()) + 'ms' : '', 'waiting=' + blockers(room).map(c => c.name).join(',') + ' | clients=' + room.clients.size);
     toAll(room, usersMsg(room));
 }
 
@@ -188,6 +205,7 @@ wss.on('connection', (ws, req) => {
   ws.rtt = 0;
   ws.err = 0;
   ws.isAlive = true;
+  ws.joinedAt = Date.now();
   ws.cid = (url.searchParams.get('cid') || '').slice(0, 60);
 
   // The same browser tab reconnecting (bad mobile network) must REPLACE its old connection, never pile up next to it.
@@ -207,6 +225,7 @@ wss.on('connection', (ws, req) => {
   sendTo(ws, stateMsg(room));
   toAll(room, usersMsg(room));
   if (!replaced) toAll(room, { type: 'event', text: ws.name + ' وارد اتاق شد' });
+  log('JOIN ', room.id, ws.name, 'cid=' + short(ws.cid), replaced ? '(replaced its own older connection)' : '', '| clients=' + room.clients.size);
 
   ws.on('pong', () => { ws.isAlive = true; });
 
@@ -234,7 +253,7 @@ wss.on('connection', (ws, req) => {
       if (buffering !== ws.buffering) {
         const before = isRunning(room);
         commit(room);                       // freeze/advance clock with the OLD state first
-        ws.buffering = buffering;
+        ws.buffering = buffering; log('BUFFER', ws.name, buffering ? 'started buffering' : 'ready');
         ws.forced = false;
         ws.bufSince = buffering ? Date.now() : 0;
         if (isRunning(room) !== before) {
@@ -249,7 +268,7 @@ wss.on('connection', (ws, req) => {
       const stale = Number.isInteger(m.rev) && m.rev < room.rev;
       const wrongPlay = ws.playing && !isRunning(room) && Date.now() > room.stopAt + 600 && !(room.want && ws.buffering && !ws.forced);
       ws.badCount = (stale || wrongPlay) ? (ws.badCount || 0) + 1 : 0;
-      if (ws.badCount >= 2) { ws.badCount = 0; sendTo(ws, stateMsg(room, { resync: true })); }
+      if (ws.badCount >= 2) { ws.badCount = 0; log('RESYNC sent to', ws.name, stale ? '(was behind: missed a state)' : '(was playing while room is paused)'); sendTo(ws, stateMsg(room, { resync: true })); }
       return;
     }
 
@@ -280,8 +299,9 @@ wss.on('connection', (ws, req) => {
     if (m.type === 'cmd') return applyCmd(room, ws, m);
   });
 
-  ws.on('close', () => {
-    if (ws.dupe) return;                    // replaced by its own newer connection: nothing changed for the room
+  ws.on('close', (code) => {
+    if (ws.dupe) return;
+    log('LEAVE', room.id, ws.name, 'cid=' + short(ws.cid), 'code=' + code, 'was connected ' + Math.round((Date.now() - ws.joinedAt) / 1000) + 's');                    // replaced by its own newer connection: nothing changed for the room
     const before = isRunning(room);
     commit(room);
     room.clients.delete(ws);
@@ -308,6 +328,7 @@ setInterval(() => {
         const before = isRunning(room);
         commit(room);
         c.forced = true;                    // never let one stuck person freeze everybody forever
+        log('FORCED release: room stopped waiting for', c.name, '(buffering for 12s)');
         if (!before && isRunning(room)) scheduleStart(room);
         broadcast(room);
       }
@@ -325,7 +346,7 @@ setInterval(() => {
 // drop dead connections (mobile networks / tunnels)
 setInterval(() => {
   for (const ws of wss.clients) {
-    if (!ws.isAlive) { ws.terminate(); continue; }
+    if (!ws.isAlive) { log('DEAD connection dropped (no answer to ping)', ws.name, 'cid=' + short(ws.cid)); ws.terminate(); continue; }
     ws.isAlive = false;
     try { ws.ping(); } catch {}
   }
