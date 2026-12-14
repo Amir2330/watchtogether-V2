@@ -72,6 +72,7 @@
   #stage.fs .ctl,#stage:fullscreen .ctl{position:absolute;left:0;right:0;bottom:0;z-index:4;background:linear-gradient(transparent,#000e);transition:opacity .25s}
   #stage.fs.ui-hide .ctl,#stage:fullscreen.ui-hide .ctl{opacity:0;pointer-events:none}
   #stage.locked .ctl{display:none}
+  #netbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:none;max-width:92%;background:#000b;color:#fff;padding:6px 14px;border-radius:16px;font-size:12px;text-align:center;z-index:4;pointer-events:none}
 </style>
 </head>
 <body>
@@ -90,7 +91,7 @@
     <div class="vwrap">
       <video id="v" playsinline preload="auto"></video>
       <div id="dim"></div><div id="gest"></div>
-      <div id="toast"></div>
+      <div id="toast"></div><div id="netbar"></div>
       <div id="loader"><i class="spin"></i><b id="loaderTxt"></b><small id="loaderSub"></small></div>
       <button id="bUnlock" title="باز کردن قفل">🔓</button>
     </div>
@@ -386,7 +387,7 @@ function handleClosed(sock, reason) {
   if (ws !== sock) return;
   dlog('CONNECTION LOST: ' + (reason || 'closed by network'));
   ws = null;
-  if (S && S.src) restoreInfo = { src: S.src, pos: expectedPos(), rate: S.rate };
+  if (S && S.src) restoreInfo = { src: S.src, pos: expectedPos(), rate: S.rate, want: !!S.want, at: Date.now() };
   // S is kept: the room clock keeps running locally while we are offline, so buttons and playback stay alive.
   // The video itself does NOT come through our server, so a dropped connection must not stop it.
   // It keeps playing on its own; when we are back, the shared state only nudges it into place (no scene is skipped).
@@ -431,7 +432,13 @@ function onState(m) {
   if (!S || S.rev === -1) needAlign = true;     // just (re)connected: line up once
   S = m;
   if (m.src) restoreInfo = null;
-  else if (restoreInfo) { send({ type: 'restore', ...restoreInfo }); restoreInfo = null; }   // server woke up empty: put the room back
+  else if (restoreInfo) {                                       // server woke up empty: put the room back, exactly where MY video is now
+    const ri = restoreInfo; restoreInfo = null;
+    const live = hasVideo();
+    send({ type: 'restore', src: ri.src, rate: ri.rate,
+           pos: live ? v.currentTime : ri.pos + (ri.want ? (Date.now() - ri.at) / 1000 * ri.rate : 0),
+           want: live ? !v.paused : ri.want });
+  }
   if (m.src && m.src !== currentSrc) loadSource(m.src);
   if (m.by && m.action) addLog(describe(m), 'sys');
   else if (m.action === 'end') addLog('ویدیو تموم شد', 'sys');
@@ -472,7 +479,6 @@ function tick() {
   updateUI();
   setBlockMute(!!(S && !S.running && S.want && bufReported));
   updateLoader();
-  if (netWait()) { if (!v.paused) { why('waiting for the server'); v.pause(); } return; }
   { const pl = !v.paused, ld = hasVideo(); if (pl !== lastPlaying || ld !== lastLoaded) { lastPlaying = pl; lastLoaded = ld; sendReport(); } }
   // Phones often do not load a video until play() is called. Start the loading ourselves (muted, so no tap is needed).
   if (S && !hasVideo() && hasSrc() && !v.error && v.paused) {
@@ -830,18 +836,23 @@ function updateLoader() {
     if (Date.now() - roomFull < 8000) { t = 'اتاق دو نفره پره'; sub = 'به‌محض خالی شدن جا، خودکار واردش میشی'; }
     else { t = 'در حال اتصال به اتاق…'; sub = 'چند ثانیه صبر کن'; }
   }
-  else if (nw && pending && wsLive()) { t = 'سرور دیر جواب می‌ده…'; sub = 'فرمانت ارسال شده؛ منتظر تأیید سرور. ویدیو متوقف شده و بعد از اتصال ادامه پیدا می‌کنه (' + idle + ' ثانیه)'; }
-  else if (nw) { t = 'ارتباط با سرور قطع شد'; sub = 'ویدیو متوقف شده؛ به‌محض وصل شدن دوباره، همه‌چیز خودش ادامه پیدا می‌کنه (' + idle + ' ثانیه)'; }
   else if (hasSrc() && !v.error) {
     if (!hasVideo() || (bufReported && S.want)) { t = 'در حال بارگذاری ویدیو…'; sub = 'اینترنت خودت کنده؛ بقیه منتظرت می‌مونن'; }
     else if (S.want && !S.running && S.waiting && S.waiting.length) { t = 'منتظر ' + S.waiting.join('، ') + '…'; sub = 'همه با هم شروع می‌کنن'; }
   }
-  const key = t + '|' + (nw ? 'n' : sub), now = Date.now();
+  const key = t + '|' + sub, now = Date.now();
   if (key !== lkey) { lkey = key; lt = now; }
-  const ok = nw || now - lt > 450;                 // a real outage shows at once; short blips never flash
+  const ok = now - lt > 450;                       // short blips never flash
   $('loader').classList.toggle('on', ok && !!t);
   if (t) { $('loaderTxt').textContent = t; $('loaderSub').textContent = sub; }
-  if (wasWait && !nw) { needAlign = true; toast('✓ وصل شدی؛ همه‌چیز ادامه پیدا کرد', 1600); }
+  // A lost connection must NEVER stop or cover the video: the video does not come through our server and the room clock keeps
+  // running on this device. It is only a small notice; when the connection is back everything is lined up again by itself.
+  const nb = $('netbar');
+  if (nw) {
+    nb.textContent = '📡 ' + (wsLive() ? 'سرور دیر جواب می‌ده' : 'ارتباط با سرور قطع شده') + ' (' + idle + ' ثانیه) — ویدیو ادامه داره و بعد از وصل شدن خودش همگام میشه';
+    nb.style.display = 'block';
+  } else nb.style.display = 'none';
+  if (wasWait && !nw) { needAlign = true; toast('✓ دوباره وصل شدی', 1600); }
   wasWait = nw;
 }
 // websocket blocked but plain HTTP works? keep asking the room state over HTTP, so that counts as "connected"

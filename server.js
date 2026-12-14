@@ -306,7 +306,7 @@ wss.on('connection', (ws, req) => {
         room.src = m.src.trim().slice(0, 2000);
         room.pos = Math.max(0, Number(m.pos) || 0);
         room.rate = (typeof m.rate === 'number' && m.rate >= 0.25 && m.rate <= 4) ? m.rate : 1;
-        room.want = false; room.duration = 0;
+        room.want = !!m.want; room.duration = 0;          // a room that was playing keeps playing
         broadcast(room, { action: 'restore' });
       }
       return;
