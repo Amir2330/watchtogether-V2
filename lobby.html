@@ -6,73 +6,134 @@
 <meta name="referrer" content="no-referrer">
 <title>تماشای مشترک | لابی</title>
 <style>
-  :root { --bg:#14141a; --card:#1e1e28; --text:#eee; --muted:#8a8a9a; }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; }
-  body {
-    margin: 0; background: radial-gradient(1200px 600px at 50% -10%, #2a1630 0%, var(--bg) 60%);
-    color: var(--text); font-family: Tahoma, system-ui, sans-serif;
-    display: flex; align-items: center; justify-content: center; padding: 20px;
+  :root {
+    --bg: #14141a; --card: #1e1e28; --text: #eee; --muted: #9a9aab;
+    --pink: #ff5c8a; --orange: #ff8a4c; --violet: #7c5cff; --sky: #38b6ff; --green: #3ddc97;
   }
-  .wrap { width: 100%; max-width: 860px; text-align: center; }
-  h1 { margin: 0 0 6px; font-size: 34px; }
-  .sub { color: var(--muted); margin: 0 0 30px; font-size: 15px; }
-  .choices { display: flex; gap: 18px; justify-content: center; }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0; color: var(--text); font-family: Tahoma, system-ui, sans-serif;
+    background:
+      radial-gradient(700px 420px at 85% -5%, rgba(255,92,138,.22), transparent 70%),
+      radial-gradient(700px 420px at 15% -5%, rgba(124,92,255,.22), transparent 70%),
+      var(--bg);
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px 18px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+  .wrap { width: 100%; max-width: 900px; }
+
+  header { text-align: center; margin-bottom: 30px; }
+  .logo {
+    width: 72px; height: 72px; margin: 0 auto 14px; border-radius: 22px; font-size: 38px;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, var(--pink), var(--violet));
+    box-shadow: 0 12px 30px rgba(124,92,255,.35);
+  }
+  h1 { margin: 0 0 8px; font-size: 34px; }
+  .sub { color: var(--muted); margin: 0; font-size: 15px; line-height: 1.8; }
+
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
   .big {
-    flex: 1 1 0; min-height: 220px; border: 0; border-radius: 24px; color: #fff; cursor: pointer;
-    font-family: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 10px; padding: 24px 16px; position: relative; overflow: hidden;
-    box-shadow: 0 14px 34px rgba(0,0,0,.45); transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
+    position: relative; overflow: hidden; text-align: right; color: #fff; cursor: pointer;
+    border: 0; border-radius: 26px; padding: 26px 24px 22px; min-height: 280px;
+    font-family: inherit; display: flex; flex-direction: column; gap: 14px;
+    box-shadow: 0 16px 36px rgba(0,0,0,.45);
+    transition: transform .15s ease, box-shadow .15s ease;
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   }
-  .big .ico { font-size: 58px; line-height: 1; }
-  .big .t { font-size: 26px; font-weight: bold; }
-  .big .d { font-size: 14px; opacity: .92; max-width: 260px; line-height: 1.7; }
-  .two { background: linear-gradient(135deg, #ff5c8a 0%, #ff8a4c 100%); }
-  .two:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 20px 42px rgba(255,92,138,.45); }
-  .two:active { transform: scale(.98); }
-  .multi { background: linear-gradient(135deg, #7c5cff 0%, #38b6ff 100%); filter: saturate(.75) brightness(.9); }
-  .multi:active { transform: scale(.98); }
-  .soon {
-    position: absolute; top: 16px; left: -42px; transform: rotate(-35deg); background: #000a; color: #fff;
-    padding: 5px 46px; font-size: 12px; letter-spacing: .5px;
+  .big::after {            /* soft light in the corner so each card feels lit */
+    content: ""; position: absolute; width: 240px; height: 240px; border-radius: 50%;
+    top: -90px; left: -80px; background: rgba(255,255,255,.16); pointer-events: none;
   }
-  .foot { color: var(--muted); font-size: 13px; margin-top: 26px; line-height: 1.9; }
+  .two   { background: linear-gradient(140deg, #ff4f86 0%, #ff8a4c 100%); }
+  .multi { background: linear-gradient(140deg, #7c5cff 0%, #2fb4ff 100%); }
+  .two:hover   { transform: translateY(-4px); box-shadow: 0 22px 44px rgba(255,92,138,.45); }
+  .multi:hover { transform: translateY(-4px); box-shadow: 0 22px 44px rgba(124,92,255,.45); }
+  .big:active { transform: scale(.98); }
+  .big:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; position: relative; z-index: 1; }
+  .ico {
+    width: 64px; height: 64px; border-radius: 20px; font-size: 34px;
+    display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.22);
+  }
+  .tag {
+    font-size: 12px; padding: 5px 12px; border-radius: 20px; background: rgba(0,0,0,.28); white-space: nowrap;
+  }
+  .t { font-size: 25px; font-weight: bold; position: relative; z-index: 1; }
+  .d { font-size: 14px; line-height: 1.9; opacity: .95; position: relative; z-index: 1; flex: 1; }
+  .go {
+    position: relative; z-index: 1; display: block; text-align: center; font-size: 16px; font-weight: bold;
+    padding: 13px 16px; border-radius: 16px; background: #fff;
+  }
+  .two .go   { color: #e0345f; }
+  .multi .go { color: #5a3fe0; }
+  .multi .go.soon { background: rgba(255,255,255,.28); color: #fff; }
+
+  .rules { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
+  .rule {
+    display: flex; gap: 12px; align-items: center; background: var(--card); border-radius: 16px;
+    padding: 14px 16px; font-size: 13.5px; line-height: 1.8; color: #c9c9d6;
+  }
+  .rule .ri {
+    flex: none; width: 38px; height: 38px; border-radius: 12px; font-size: 19px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .rule:nth-child(1) .ri { background: rgba(61,220,151,.18); }
+  .rule:nth-child(2) .ri { background: rgba(56,182,255,.18); }
+
   #toast {
     position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(20px); background: #000d; color: #fff;
     padding: 12px 22px; border-radius: 28px; font-size: 15px; opacity: 0; pointer-events: none; transition: all .25s ease; z-index: 5;
   }
   #toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
-  @media (max-width: 640px) {
-    .choices { flex-direction: column; }
-    .big { min-height: 170px; }
+
+  @media (max-width: 700px) {
+    .choices, .rules { grid-template-columns: 1fr; }
+    .big { min-height: 0; padding: 22px 20px 20px; }
     h1 { font-size: 28px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .big, #toast { transition: none; }
+    .big:hover { transform: none; }
   }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>🎬 تماشای مشترک</h1>
-  <p class="sub">با هم فیلم و انیمه ببینید؛ پلی، پاز و جلو و عقب برای هر دو یکیه.</p>
+  <header>
+    <div class="logo">🎬</div>
+    <h1>تماشای مشترک</h1>
+    <p class="sub">با هم فیلم و انیمه ببینید؛ پلی، پاز و جلو و عقب برای هر دو یکیه.</p>
+  </header>
 
   <div class="choices">
     <button class="big two" id="two">
-      <span class="ico">👫</span>
+      <span class="top"><span class="ico">👫</span><span class="tag">۲ نفر</span></span>
       <span class="t">لابی دو نفره</span>
       <span class="d">یه اتاق خصوصی بساز و لینکش رو برای نفر دوم بفرست</span>
+      <span class="go">ساخت اتاق</span>
     </button>
 
     <button class="big multi" id="multi">
-      <span class="soon">به زودی</span>
-      <span class="ico">👥</span>
-      <span class="t">لابی چند نفره ‹به زودی...›</span>
+      <span class="top"><span class="ico">👥</span><span class="tag">چند نفر</span></span>
+      <span class="t">لابی چند نفره</span>
       <span class="d">تماشای دسته‌جمعی با چند نفر</span>
+      <span class="go soon">به زودی...</span>
     </button>
   </div>
 
-  <div class="foot">
-    هر بار که دکمه رو بزنی یه اتاق جدید با اسم تصادفی ساخته میشه که فقط کسی که لینکش رو داره می‌تونه واردش بشه.<br>
-    وقتی هر دو نفر از اتاق خارج بشن، اتاق خودکار بسته میشه.
+  <div class="rules">
+    <div class="rule">
+      <span class="ri">🔒</span>
+      <span>هر بار که دکمه رو بزنی یه اتاق جدید با اسم تصادفی ساخته میشه که فقط کسی که لینکش رو داره می‌تونه واردش بشه.</span>
+    </div>
+    <div class="rule">
+      <span class="ri">🧹</span>
+      <span>وقتی هر دو نفر از اتاق خارج بشن، اتاق خودکار بسته میشه.</span>
+    </div>
   </div>
 </div>
 <div id="toast"></div>
