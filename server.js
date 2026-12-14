@@ -37,6 +37,7 @@ const server = http.createServer((req, res) => {
       const room = m && typeof m.room === 'string' ? rooms.get(m.room.slice(0, 50)) : null;
       if (!room || typeof m.cmd !== 'string') { res.writeHead(404); return res.end('no room'); }
       const actor = { name: String(m.name || '').trim().slice(0, 20) || 'مهمان', cid: String(m.cid || '').slice(0, 60), readyState: 3 };
+      if (m.cmd === 'close') { closeRoom(room, actor.name); res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
       applyCmd(room, actor, { type: 'cmd', cmd: m.cmd, seq: m.seq, src: m.src, time: m.time, rate: m.rate });
       res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok');
     });
@@ -147,6 +148,18 @@ function usersMsg(room) {
       id: c.id, name: c.name, playing: !!c.playing, rs: c.rs, ns: c.ns, loaded: c.loaded, err: c.err, buffering: c.buffering && !c.forced, drift: c.drift === null ? null : Math.round(c.drift * 10) / 10,
     })),
   };
+}
+
+// "Exit and close the room": everybody inside is told the room is closed and sent back to the lobby.
+function closeRoom(room, by) {
+  log('ROOM closed by', by, room.id, '| open rooms=' + (rooms.size - 1));
+  rooms.delete(room.id);
+  for (const c of [...room.clients]) {
+    c.dupe = true;                                  // skip the normal "left the room" handling
+    sendTo(c, { type: 'closed', by });
+    try { c.close(1000, 'room closed'); } catch {}
+  }
+  room.clients.clear();
 }
 
 // The ONLY way to change the shared state. `ws` is the actor (a websocket, or a name-only object for the HTTP fallback).
@@ -311,6 +324,8 @@ wss.on('connection', (ws, req) => {
       }
       return;
     }
+
+    if (m.type === 'close') return closeRoom(room, ws.name);
 
     if (m.type === 'chat' && typeof m.text === 'string') {
       const text = m.text.slice(0, 500);
