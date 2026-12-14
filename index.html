@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>تماشای مشترک</title>
+<style>
+  :root { --bg:#14141a; --card:#1e1e28; --accent:#ff5c8a; --text:#eee; --muted:#8a8a9a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: Tahoma, system-ui, sans-serif; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  input[type=text] { flex:1; min-width:200px; padding:10px 12px; border-radius:8px; border:1px solid #333;
+    background:var(--card); color:var(--text); direction:ltr; }
+  button, .btn { padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff;
+    cursor:pointer; font-family:inherit; font-size:14px; }
+  .btn.sec, button.sec { background:#33334a; }
+  .box { display:none; background:#33334a; padding:10px 12px; border-radius:8px; margin-bottom:10px; font-size:14px; }
+  #stage { background:#000; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  #stage.fs { position:fixed; inset:0; z-index:5; border-radius:0; }
+  #stage:fullscreen { border-radius:0; }
+  video { width:100%; flex:1; min-height:0; background:#000; max-height:70vh; display:block; }
+  #stage.fs video, #stage:fullscreen video { max-height:none; }
+  .ctl { direction:ltr; display:flex; align-items:center; gap:8px; padding:8px 10px; background:#0d0d12; flex-wrap:wrap; }
+  .ctl button { padding:8px 12px; background:#33334a; }
+  .ctl button.main { background:var(--accent); min-width:48px; font-size:16px; }
+  #seek { flex:1; min-width:120px; accent-color:var(--accent); }
+  #vol { width:70px; accent-color:var(--accent); }
+  .ctl select { background:#33334a; color:#fff; border:0; border-radius:8px; padding:8px; }
+  #time { font-size:13px; color:#ccc; min-width:92px; text-align:center; font-variant-numeric:tabular-nums; }
+  .status { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; color:var(--muted); font-size:13px; margin:8px 2px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#888; margin-left:6px; }
+  .dot.on { background:#4ade80; }
+  #users { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 4px; }
+  .user { background:var(--card); border-radius:8px; padding:6px 10px; font-size:13px; }
+  .overlay { display:none; position:fixed; inset:0; background:#000d; z-index:10; align-items:center; justify-content:center; }
+  .overlay.show { display:flex; }
+  .dialog { background:var(--card); padding:24px; border-radius:14px; text-align:center; min-width:280px; }
+  .chat { margin-top:12px; background:var(--card); border-radius:12px; padding:10px; }
+  #log { height:130px; overflow:auto; font-size:14px; margin-bottom:8px; }
+  #log div { margin:3px 0; }
+  .me { color:var(--accent); }
+  .sys { color:var(--muted); font-size:13px; }
+  .row { display:flex; gap:8px; }
+  button,.btn,select,input{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  input[type=text]{font-size:16px}
+  button,.btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+  .ctl button{min-height:42px}
+  .seekrow{display:flex;align-items:center;gap:8px;flex:1 1 100%}
+  .seekrow #seek{flex:1;min-width:0}
+  .overlay{touch-action:manipulation}
+  #note{display:none}
+  video::cue{background:rgba(0,0,0,.65);font-size:1.1em}
+  .vwrap{position:relative;flex:1;min-height:0;display:flex;background:#000;overflow:hidden}
+  .vwrap video{flex:1;width:100%;min-height:0}
+  #stage.fs .vwrap video,#stage:fullscreen .vwrap video{height:100%;max-height:none}
+  #dim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:1}
+  #gest{position:absolute;inset:0;z-index:2;touch-action:none;-webkit-user-select:none;user-select:none}
+  #toast{position:absolute;top:14%;left:50%;transform:translateX(-50%);background:#000b;color:#fff;padding:8px 16px;border-radius:20px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:4;white-space:nowrap}
+  #toast.on{opacity:1}
+  #loader{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:3;pointer-events:none;color:#fff;background:#0004;font-size:14px}
+  #loader.on{display:flex}
+  #loader{background:#000a;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);text-align:center;padding:16px}
+  #loader .spin{width:54px;height:54px;border-width:5px}
+  #loaderTxt{font-size:17px}
+  #loaderSub{opacity:.8;font-size:13px;max-width:85%}
+  .spin{width:38px;height:38px;border:4px solid #fff4;border-top-color:var(--accent);border-radius:50%;animation:sp .9s linear infinite;flex:none}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #bUnlock{position:absolute;bottom:14px;right:14px;z-index:6;display:none;background:#000b;color:#fff;border-radius:50%;width:48px;height:48px;padding:0}
+  #bUnlock.on{display:inline-flex}
+  #stage.fs .ctl,#stage:fullscreen .ctl{position:absolute;left:0;right:0;bottom:0;z-index:4;background:linear-gradient(transparent,#000e);transition:opacity .25s}
+  #stage.fs.ui-hide .ctl,#stage:fullscreen.ui-hide .ctl{opacity:0;pointer-events:none}
+  #stage.locked .ctl{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <input id="src" type="text" placeholder="لینک مستقیم mp4 / mkv / m3u8 را اینجا بگذار">
+    <button id="load">پخش برای همه</button>
+    <label class="btn sec">فایل از کامپیوتر<input id="file" type="file" accept="video/*,.mkv" hidden></label>
+    <label class="btn sec">زیرنویس (فقط برای من)<input id="sub" type="file" accept=".srt,.vtt" hidden></label>
+  </div>
+
+  <div id="note" class="box"></div>
+  <div id="wait" class="box" style="background:#5a3a1a"></div>
+
+  <div id="stage">
+    <div class="vwrap">
+      <video id="v" playsinline preload="auto"></video>
+      <div id="dim"></div><div id="gest"></div>
+      <div id="toast"></div>
+      <div id="loader"><i class="spin"></i><b id="loaderTxt"></b><small id="loaderSub"></small></div>
+      <button id="bUnlock" title="باز کردن قفل">🔓</button>
+    </div>
+    <div class="ctl">
+      <div class="seekrow"><input id="seek" type="range" min="0" max="1" step="0.1" value="0"><span id="time">0:00 / 0:00</span></div>
+      <button id="bPlay" class="main">▶</button>
+      <button id="bBack" title="۱۰ ثانیه عقب">⏪ 10</button>
+      <button id="bFwd" title="۱۰ ثانیه جلو">10 ⏩</button>
+            <select id="rate" title="سرعت (برای همه)">
+        <option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option>
+        <option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option>
+      </select>
+      <button id="bMute" title="صدا (فقط برای من)">🔊</button>
+      <input id="vol" type="range" min="0" max="1" step="0.05" value="1" title="صدا (فقط برای من)">
+      <button id="bSync" title="همگام‌سازی همه">🔄</button>
+      <button id="bAspect" title="اندازه‌ی تصویر">▭</button>
+      <button id="bPip" title="تصویر در تصویر" style="display:none">🗗</button>
+      <button id="bLock" title="قفل صفحه">🔒</button>
+      <button id="bFs" title="تمام صفحه">⛶</button>
+    </div>
+  </div>
+
+  <div class="status">
+    <span><span class="dot" id="dot"></span><span id="conn">وارد نشدی</span></span>
+    <span id="dbg"></span>
+    <span><button id="bInvite" class="sec" style="min-height:32px;padding:4px 12px;font-size:13px">📋 کپی لینک دعوت</button> &nbsp; <a href="#" id="rename" style="color:var(--accent)">تغییر اسم</a> &nbsp; <a href="/" style="color:var(--muted)">🏠 لابی</a></span>
+  </div>
+  <div id="users"></div>
+
+  <div class="chat">
+    <div id="log"></div>
+    <div class="row">
+      <input id="msg" type="text" placeholder="پیام..." style="direction:rtl">
+      <button id="send">ارسال</button>
+    </div>
+  </div>
+</div>
+
+<div id="join" class="overlay show">
+  <div class="dialog">
+    <div style="margin-bottom:12px;font-size:18px">اسمت چیه؟</div>
+    <input id="nameIn" type="text" maxlength="20" style="direction:rtl;width:100%;margin-bottom:12px">
+    <button id="joinBtn" style="width:100%">ورود به اتاق ▶</button>
+  </div>
+</div>
+<div id="unlock" class="overlay"><button id="unlockBtn" style="font-size:20px;padding:18px 28px">برای ادامه ضربه بزن ▶</button></div>
+
+<div id="dbgwrap" style="margin:14px 0 30px;font-size:12px;opacity:.9">
+  <a href="#dbg" id="dbgToggle" style="color:inherit">🐞 لاگ عیب‌یابی (برای فرستادن به من)</a>
+  <span id="dbgBtns" style="display:none"> <button id="dbgCopy" style="min-height:32px;padding:2px 10px">کپی</button></span>
+  <pre id="dbgLog" style="display:none;direction:ltr;text-align:left;max-height:260px;overflow:auto;background:#0006;padding:8px;border-radius:8px;white-space:pre-wrap;font-size:11px"></pre>
+</div>
+<script>
+/*
+  The browser's own controls are gone. Every button sends an explicit command to the server,
+  the server broadcasts the single shared state, and every client follows it 4x per second.
+  Video events NEVER send anything to the server.
+*/
+const $ = id => document.getElementById(id);
+const T0 = Date.now(), DBG = []; let lastWhy = '';
+function dlog(msg) {
+  DBG.push(((Date.now() - T0) / 1000).toFixed(2).padStart(7) + 's  ' + msg);
+  if (DBG.length > 500) DBG.shift();
+  const el = document.getElementById('dbgLog');
+  if (el && el.style.display !== 'none') { el.textContent = DBG.join('\n'); el.scrollTop = el.scrollHeight; }
+}
+function why(r) { lastWhy = r; }
+window.addEventListener('error', e => { try { const n = document.getElementById('note'); n.textContent = '⚠️ خطای برنامه: ' + (e.message || ''); n.style.display = 'block'; } catch {} });
+const v = $('v');
+const room = new URLSearchParams(location.search).get('room') || 'default';
+
+let ws = null, hls = null, myName = '', myId = 0, roomFull = 0;
+let currentSrc = '', localFileName = '', errorReported = '';
+let S = null;                                   // last shared state from the server
+let clockOffset = 0, clockReady = false;        // serverNow = Date.now() + clockOffset
+const clockSamples = [];
+let pingCount = 0;
+let lastSeekAt = 0, dragging = false;
+let bufSince = 0, bufReported = false;
+let restoreInfo = null;
+let kicking = false, lastKick = 0;
+let nudging = false, lastMsgAt = 0, reconnectTimer = null, flashT = null, hlsPromise = null;
+let optWant = null, optUntil = 0, stopTimer = null;
+let retryN = 0, retryT = null, lastPlaying = false, lastLoaded = false;
+let outbox = [], failN = 0;
+let cid = '';
+try { cid = sessionStorage.getItem('wt_cid') || ''; if (!cid) { cid = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('wt_cid', cid); } } catch { cid = Math.random().toString(36).slice(2); }
+let blockMute = false, prevMute = false, holdUntil = 0, pending = null;
+let myRtt = 0, playLatency = 150, playT0 = 0, needAlign = false, startTimer = null;                         // what the room looked like before the server went to sleep
+
+
+function show(id, text) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.style.display = text ? 'block' : 'none';
+}
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function flash(t) {
+  const txt = '⏳ ' + t; show('note', txt); clearTimeout(flashT);
+  flashT = setTimeout(() => { if ($('note').textContent === txt) show('note', ''); }, 4500);
+}
+function ready() { if (S) return true; flash('هنوز به اتاق وصل نشدی؛ چند ثانیه صبر کن...'); return false; }
+let cmdSeq = 0;
+function nextSeq() { cmdSeq = Math.max(Date.now(), cmdSeq + 1); return cmdSeq; }   // numbers increase, so the server can ignore a late older command
+function cmd(name, extra, seq) {
+  seq = seq || nextSeq();
+  if (!ws || ws.readyState !== 1) { offlineCmd(name, extra, seq); return; }
+  dlog('send ' + name + ' via websocket');
+  send({ type: 'cmd', cmd: name, seq, ...extra });
+  if (name === 'load') return;
+  // Delivery check: every command must produce a new room state within 3.5 s. If not, the connection is dead:
+  // drop it, reconnect, and send the command again (play / pause / seek are safe to repeat).
+  const mine = pending = { name, extra, seq, at: Date.now(), rev: S ? S.rev : 0, sock: ws };
+  setTimeout(() => {
+    if (pending !== mine) return;
+    pending = null;
+    if (ws === mine.sock) { dlog('NO ANSWER to ' + mine.name + ' for 5s -> connection is dead, reconnecting and sending it again'); queueOutbox(mine); const dead = ws; try { dead.close(); } catch {} handleClosed(dead, 'no answer to command'); }
+  }, 5000);
+}
+// ---- bad network: the buttons must never be dead ----
+// 1) apply the command on this device at once (so it feels instant), 2) send it over plain HTTP,
+// 3) if even that fails, keep it and send it the moment the websocket is back.
+function localApply(name, extra) {
+  if (!S) return;
+  const t = expectedPos(), now = serverNow();
+  if (name === 'pause') S = { ...S, want: false, running: false, pos: t, anchor: now, stopAt: 0 };
+  else if (name === 'play') S = { ...S, want: true, running: true, pos: t, anchor: now, stopAt: 0 };
+  else if (name === 'seek' && extra && isFinite(extra.time)) S = { ...S, pos: Math.max(0, extra.time), anchor: now };
+  else if (name === 'rate' && extra && extra.rate > 0) S = { ...S, pos: t, anchor: now, rate: extra.rate };
+  else return;
+  lastSeekAt = 0; optUntil = 0; tick();
+}
+function httpSend(item) {
+  let ctl = null, t = null;
+  try { ctl = new AbortController(); t = setTimeout(() => ctl.abort(), 6000); } catch {}
+  return fetch('/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined,
+    body: JSON.stringify({ room, name: myName, cid, cmd: item.name, seq: item.seq, ...item.extra }) })
+    .then(r => { clearTimeout(t); return r.ok; }).catch(() => { clearTimeout(t); return false; });
+}
+function queueOutbox(item) {
+  const grp = n => (n === 'play' || n === 'pause') ? 'pp' : n;        // only the latest play/pause (seek, rate...) matters
+  outbox = outbox.filter(o => grp(o.name) !== grp(item.name));
+  outbox.push(item);
+}
+function flushOutbox() {
+  const items = outbox; outbox = [];
+  for (const o of items) if (Date.now() - o.at < 30000) { dlog('sending saved ' + o.name); cmd(o.name, o.extra, o.seq); }
+}
+function offlineCmd(name, extra, seq) {
+  if (!S && name !== 'load') { flash('هنوز به اتاق وصل نشدی؛ چند ثانیه صبر کن...'); return; }
+  localApply(name, extra);
+  const item = { name, extra, seq, at: Date.now() };
+  dlog('websocket is down -> ' + name + ' applied here, sending over HTTP');
+  httpSend(item).then(ok => {
+    dlog('HTTP ' + name + ': ' + (ok ? 'delivered' : 'FAILED, kept to send when websocket is back'));
+    if (ok) return;
+    queueOutbox(item);
+    flash('اتصال ضعیفه؛ فرمانت ذخیره شد و به‌محض وصل شدن برای همه اعمال میشه');
+  });
+}
+function setBlockMute(on) {   // the device that is loading for everybody must not play sound alone
+  if (on && !blockMute) { blockMute = true; prevMute = v.muted; v.muted = true; }
+  else if (!on && blockMute) { blockMute = false; v.muted = prevMute; }
+}
+function loadHls() {
+  if (window.Hls) return Promise.resolve(true);
+  if (hlsPromise) return hlsPromise;
+  const urls = ['https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.7/hls.min.js'];
+  hlsPromise = new Promise(resolve => {
+    let i = 0;
+    const next = () => {
+      if (i >= urls.length) { hlsPromise = null; return resolve(false); }
+      const sc = document.createElement('script'); sc.src = urls[i++];
+      const t = setTimeout(() => { sc.onload = sc.onerror = null; next(); }, 8000);
+      sc.onload = () => { clearTimeout(t); resolve(!!window.Hls); };
+      sc.onerror = () => { clearTimeout(t); next(); };
+      document.head.appendChild(sc);
+    };
+    next();
+  });
+  return hlsPromise;
+}
+function serverNow() { return Date.now() + clockOffset; }
+function dur() { return isFinite(v.duration) ? v.duration : 0; }
+function hasVideo() { return !!currentSrc && v.readyState >= 1 && !v.error; }
+function hasSrc() { return !!(v.getAttribute('src') || v.currentSrc || v.querySelector('source')); }
+
+// the room is about to pause at a shared moment: keep playing normally until then
+let stopLocalAt = 0;      // when (on THIS device's clock) the shared pause happens; capped, so a wrong clock can never keep it playing
+function stopping() { return !!(S && !S.running && S.stopAt && performance.now() < stopLocalAt); }
+function scheduleStopTimer() {
+  clearTimeout(stopTimer);
+  if (stopping()) stopTimer = setTimeout(tick, Math.max(0, stopLocalAt - performance.now()) + 5);
+}
+function expectedPos() {
+  if (!S) return 0;
+  let p = S.running ? S.pos + Math.max(0, serverNow() - S.anchor) / 1000 * S.rate
+        : (stopping() ? S.pos - Math.max(0, stopLocalAt - performance.now()) / 1000 * S.rate : S.pos);
+  if (dur() > 0) p = Math.min(p, dur());
+  return Math.max(0, p);
+}
+
+// ---------- source loading ----------
+function clearSources() {
+  v.removeAttribute('src');
+  for (const el of [...v.querySelectorAll('source')]) el.remove();
+  v.load();
+}
+function loadSource(src) {
+  if (!src || src === currentSrc) return;
+  currentSrc = src;
+  needAlign = true;
+  errorReported = '';
+  if (hls) { hls.destroy(); hls = null; }
+  v.pause();
+
+  if (src.startsWith('file:')) {
+    $('src').value = '';
+    clearSources();
+    localFileName = '';
+    show('note', 'فایل «' + src.slice(5) + '» پخش میشه. همین فایل رو با دکمه «فایل از کامپیوتر» انتخاب کن.');
+    return;
+  }
+  show('note', '');
+  $('src').value = src;
+  clearSources();
+  watchLoading(src);
+
+  if (/\.m3u8(\?|$)/i.test(src)) {
+    if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src; v.load(); }
+    else loadHls().then(ok => {
+      if (currentSrc !== src) return;
+      if (ok && window.Hls && Hls.isSupported()) {
+        hls = new Hls({ maxBufferLength: 60, maxMaxBufferLength: 120, maxBufferSize: 150 * 1000 * 1000, backBufferLength: 30 });
+        hls.on(Hls.Events.ERROR, (ev, d) => {           // network hiccup: keep trying instead of dying
+          if (!d || !d.fatal) return;
+          if (d.type === Hls.ErrorTypes.NETWORK_ERROR) setTimeout(() => { try { hls && hls.startLoad(); } catch {} }, 1500);
+          else if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { hls.recoverMediaError(); } catch {} }
+        });
+        hls.loadSource(src); hls.attachMedia(v);
+      }
+      else { v.src = src; v.load(); }
+    });
+  } else if (/\.mkv(\?|$)/i.test(src)) {
+    const so = document.createElement('source');
+    so.src = src; so.type = 'video/webm';
+    v.appendChild(so);
+    v.load();
+  } else {
+    v.src = src;
+    v.load();
+  }
+}
+
+// ---------- connection + clock ----------
+function connect() {
+  clearTimeout(reconnectTimer);
+  if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  let sock;
+  try { sock = new WebSocket(`${proto}://${location.host}/?room=${encodeURIComponent(room)}&name=${encodeURIComponent(myName)}&cid=${encodeURIComponent(cid)}`); }
+  catch { reconnectTimer = setTimeout(connect, 2000); return; }
+  ws = sock; lastMsgAt = Date.now();
+  sock.onopen = () => {
+    if (ws !== sock) return;
+    lastMsgAt = Date.now(); dlog('connected');
+    if (S) S.rev = -1; pingCount = 0; clockSamples.length = 0; failN = 0;     // keep the old state: it is replaced by the first fresh one
+    $('dot').classList.add('on'); $('conn').textContent = 'متصل (اتاق: ' + room + ')';
+    sendPing();
+    flushOutbox();
+  };
+  sock.onclose = e => handleClosed(sock, 'closed by network (code ' + (e && e.code) + ')');
+  sock.onerror = () => {};
+  sock.onmessage = e => {
+    if (ws !== sock) return;
+    lastMsgAt = contactAt = Date.now();
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.type === 'hello') { myId = m.id; if (roomFull) { roomFull = 0; show('note', ''); } }
+    else if (m.type === 'full') {
+      roomFull = Date.now(); failN = 6;                    // retry every ~3.5s, not every 0.6s
+      $('dot').classList.remove('on');
+      $('conn').textContent = 'اتاق پره (دو نفره)؛ دوباره تلاش می‌کنم...';
+      show('note', '⛔ این اتاق دو نفره‌ست و الان دو نفر توشن. اگه یکی بیرون بره (یا اتصالش قطع باشه) خودکار واردش میشی.');
+    }
+    else if (m.type === 'pong') onPong(m);
+    else if (m.type === 'state') onState(m);
+    else if (m.type === 'users') renderUsers(m.users);
+    else if (m.type === 'event') addLog(m.text, 'sys');
+    else if (m.type === 'chat') addLog(m.name + ': ' + m.text, false);
+  };
+}
+function handleClosed(sock, reason) {
+  if (ws !== sock) return;
+  dlog('CONNECTION LOST: ' + (reason || 'closed by network'));
+  ws = null;
+  if (S && S.src) restoreInfo = { src: S.src, pos: expectedPos(), rate: S.rate };
+  // S is kept: the room clock keeps running locally while we are offline, so buttons and playback stay alive.
+  // The video itself does NOT come through our server, so a dropped connection must not stop it.
+  // It keeps playing on its own; when we are back, the shared state only nudges it into place (no scene is skipped).
+  $('dot').classList.remove('on'); $('conn').textContent = 'قطع شد، تلاش مجدد... (ویدیو ادامه میده؛ اگه سرور خواب بود تا یک دقیقه طول میکشه)';
+  if (Date.now() - roomFull < 8000) $('conn').textContent = 'اتاق پره (دو نفره)؛ دوباره تلاش می‌کنم...';
+  reconnectTimer = setTimeout(connect, Math.min(4000, 600 + failN++ * 500));
+}
+// phones leave "zombie" sockets behind (lock screen, wifi <-> 4G). The server talks every second, so 10s of silence = dead.
+setInterval(() => {
+  if (ws && Date.now() - lastMsgAt > (ws.readyState === 0 ? 15000 : 8000)) { const dead = ws; try { dead.close(); } catch {} handleClosed(dead, 'no message from server for ' + Math.round((Date.now() - lastMsgAt) / 1000) + 's'); }
+}, 3000);
+function wake() {
+  if (!myName) return;
+  needAlign = true;
+  if (!ws || ws.readyState > 1) connect(); else { lastMsgAt = Date.now(); clockSamples.length = 0; pingCount = 0; sendPing(); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+window.addEventListener('online', wake);
+window.addEventListener('pageshow', wake);
+function sendPing() { send({ type: 'ping', t0: Date.now() }); }
+function onPong(m) {
+  const now = Date.now();
+  const rtt = now - m.t0;
+  clockSamples.push({ rtt, offset: m.ts + rtt / 2 - now });
+  if (clockSamples.length > 12) clockSamples.shift();
+  const best = clockSamples.reduce((a, b) => (b.rtt < a.rtt ? b : a));   // lowest round trip = most accurate
+  clockOffset = best.offset;
+  myRtt = best.rtt;
+  clockReady = true;
+  if (rtt > 800) dlog('slow network: ping ' + rtt + 'ms');
+}
+setInterval(() => { if (pingCount++ >= 8) sendPing(); }, 10000);
+// fast burst right after connecting so the clock is correct within a second
+setInterval(() => { if (pingCount < 8) { pingCount++; sendPing(); } }, 150);
+
+// ---------- shared state ----------
+function onState(m) {
+  if (S && (m.rev < S.rev || (m.rev === S.rev && !m.resync))) { dlog('state rev ' + m.rev + ' ignored (old)'); return; }
+  dlog('STATE rev=' + m.rev + ' want=' + m.want + ' running=' + m.running + (m.stopAt ? ' stopIn=' + Math.round(m.stopAt - serverNow()) + 'ms' : '') + (m.action ? ' ← ' + (m.by || '') + ' ' + m.action : '') + (m.resync ? ' (resync)' : ''));
+  holdUntil = 0; optUntil = 0;
+  if (pending && m.rev > pending.rev) { if (Date.now() - pending.at > 700) toast('✓ اعمال شد'); pending = null; }
+  if (!S || S.rev === -1) needAlign = true;     // just (re)connected: line up once
+  S = m;
+  if (m.src) restoreInfo = null;
+  else if (restoreInfo) { send({ type: 'restore', ...restoreInfo }); restoreInfo = null; }   // server woke up empty: put the room back
+  if (m.src && m.src !== currentSrc) loadSource(m.src);
+  if (m.by && m.action) addLog(describe(m), 'sys');
+  else if (m.action === 'end') addLog('ویدیو تموم شد', 'sys');
+  else if (m.action === 'restore') addLog('سرور بیدار شد و اتاق برگردونده شد', 'sys');
+  if (m.want && !m.running && m.waiting && m.waiting.length) {
+    show('wait', '⏳ منتظر ' + m.waiting.join('، ') + ' (ویدیو در حال بارگذاری است)...');
+  } else show('wait', '');
+  if (m.action) lastSeekAt = 0;
+  stopLocalAt = (m.stopAt && clockReady) ? performance.now() + Math.min(1200, Math.max(0, m.stopAt - serverNow())) : 0;
+  scheduleStartTimer();
+  scheduleStopTimer();
+  tick();
+}
+function scheduleStartTimer() {
+  clearTimeout(startTimer);
+  if (!S || !S.running || !clockReady) return;
+  const ms = Math.min(2500, S.anchor - serverNow()) - playLatency;       // call play() early by the device's own start-up delay
+  if (ms > 0) startTimer = setTimeout(() => { if (S && S.running && hasVideo() && v.paused) tryPlay(); }, ms);
+}
+
+// ---------- the sync loop: 4x per second, everyone follows the same formula ----------
+function kickLoad() {
+  if (kicking) return;
+  kicking = true;
+  const wasMuted = v.muted;
+  v.muted = true;
+  const restore = () => { v.muted = wasMuted; kicking = false; };
+  const p = v.play();
+  if (p && p.then) p.then(() => setTimeout(restore, 500)).catch(restore); else restore();
+}
+function tryPlay() {
+  if (v.paused && !playT0 && v.readyState >= 3) playT0 = performance.now();
+  const p = v.play();
+  if (p && p.catch) p.catch(err => { if (err && err.name === 'NotAllowedError') $('unlock').classList.add('show'); });
+}
+function tick() {
+  checkBuffering();
+  updateUI();
+  setBlockMute(!!(S && !S.running && S.want && bufReported));
+  updateLoader();
+  if (netWait()) { if (!v.paused) { why('waiting for the server'); v.pause(); } return; }
+  { const pl = !v.paused, ld = hasVideo(); if (pl !== lastPlaying || ld !== lastLoaded) { lastPlaying = pl; lastLoaded = ld; sendReport(); } }
+  // Phones often do not load a video until play() is called. Start the loading ourselves (muted, so no tap is needed).
+  if (S && !hasVideo() && hasSrc() && !v.error && v.paused) {
+    if (S.want) tryPlay();
+    else if (performance.now() - lastKick > 3000) { lastKick = performance.now(); kickLoad(); }
+  }
+  if (!S || !clockReady || !hasVideo()) return;
+
+  const now = performance.now();
+  const exp = expectedPos();
+  const drift = v.currentTime - exp;
+  const startsIn = S.running ? Math.min(2500, S.anchor - serverNow()) : 0;
+
+  if (stopping()) {
+    if (Math.abs(v.playbackRate - S.rate) > 0.002) v.playbackRate = S.rate;
+    needAlign = false;
+    return;
+  }
+
+  if (S.running && startsIn > playLatency + 30) {
+    // Everybody starts at the same shared moment: wait, paused, on the start position.
+    if (!v.paused) { why('waiting for the shared start moment'); v.pause(); }
+    if (!v.seeking && Math.abs(v.currentTime - S.pos) > 0.2 && now - lastSeekAt > 800) {
+      lastSeekAt = now;
+      try { v.currentTime = S.pos; } catch {}
+    }
+    needAlign = false;
+    return;
+  }
+
+  if (S.running) {
+    if (v.paused && now > holdUntil) { why('room is playing'); tryPlay(); }
+    // Gentle correction: small drift -> tiny speed change (unnoticeable); big drift -> one jump.
+    let rate = S.rate;
+    if (!v.seeking && v.readyState >= 3) {
+      const ad = Math.abs(drift);
+      if ((needAlign && ad > 0.3) || ad > 1.5) {
+        if (now - lastSeekAt > 2500) {
+          lastSeekAt = now; nudging = false; dlog('JUMP ' + drift.toFixed(2) + 's to catch up with the room');
+          try { v.currentTime = Math.min(exp + 0.3, dur() || exp + 0.3); } catch {}
+        }
+      } else if (ad > 0.08 || (nudging && ad > 0.04)) {
+        nudging = true;
+        rate = S.rate * (1 + Math.max(-0.1, Math.min(0.1, -drift * 0.5)));
+      } else nudging = false;
+      needAlign = false;
+    }
+    if (Math.abs(v.playbackRate - rate) > 0.002) v.playbackRate = rate;
+  } else {
+    if (v.playbackRate !== S.rate) v.playbackRate = S.rate;
+    const iAmBlocking = S.want && bufReported;    // everyone waits for me: let my video load by playing a bit
+    if (iAmBlocking) {
+      if (v.paused) tryPlay();
+    } else {
+      if (!v.paused) { why('room is paused'); v.pause(); }
+      if (!v.seeking && Math.abs(drift) > 0.25 && now - lastSeekAt > 1000) {
+        lastSeekAt = now;
+        try { v.currentTime = exp; } catch {}
+      }
+    }
+    needAlign = false;
+  }
+}
+setInterval(tick, 150);
+
+// ---------- buffering + status reports (only report, never command) ----------
+function checkBuffering() {
+  let b = hasVideo() && v.readyState < 3 && !v.ended;
+  const t = performance.now();
+  if (b) { if (!bufSince) bufSince = t; } else bufSince = 0;
+  const eff = b && t - bufSince > 300;            // ignore tiny hiccups
+  if (eff !== bufReported) { bufReported = eff; sendReport(); }
+}
+function sendReport() {
+  let drift = null;
+  if (S && clockReady && hasVideo()) drift = v.currentTime - expectedPos();
+  send({ type: 'report', src: currentSrc, rev: S ? S.rev : 0, playing: !v.paused, rs: v.readyState, ns: v.networkState, loaded: hasVideo(), buffering: bufReported, drift, duration: dur(), rtt: myRtt, err: v.error ? v.error.code : 0 });
+}
+setInterval(sendReport, 2000);
+['waiting', 'canplay', 'playing', 'seeking', 'seeked', 'loadedmetadata', 'emptied'].forEach(ev => v.addEventListener(ev, () => { checkBuffering(); }));
+v.addEventListener('playing', () => {
+  $('unlock').classList.remove('show');
+  if (playT0) {
+    const l = performance.now() - playT0; playT0 = 0;
+    if (l < 2000) playLatency = Math.min(800, Math.round(playLatency * 0.6 + l * 0.4));
+  }
+});
+v.addEventListener('pause', () => { playT0 = 0; });
+v.addEventListener('loadedmetadata', () => {
+  needAlign = true; retryN = 0;
+  if (!currentSrc.startsWith('file:') || localFileName === currentSrc) show('note', '');
+  tick();
+});
+
+// ---------- errors ----------
+function reportError(text) {
+  show('note', '⚠️ ' + text);
+  if (errorReported !== currentSrc) { errorReported = currentSrc; send({ type: 'notice', text }); }
+}
+const ERR_TEXT = { 1: 'قطع شد', 2: 'خطای شبکه', 3: 'فایل خراب یا کدک پشتیبانی نمیشه', 4: 'لینک باز نمیشه یا فرمتش پشتیبانی نمیشه' };
+const triedHttps = {};
+v.addEventListener('error', () => {
+  if (!currentSrc || currentSrc.startsWith('file:')) return;
+  // https page + http link: browsers block it, so try the https version of the same link once
+  if (location.protocol === 'https:' && /^http:/i.test(currentSrc) && !triedHttps[currentSrc]) {
+    triedHttps[currentSrc] = true;
+    v.src = currentSrc.replace(/^http:/i, 'https:');
+    v.load();
+    return;
+  }
+  const code = v.error ? v.error.code : 0;
+  if (retryLoad()) return;
+  reportError('ویدیو برای من لود نشد (' + (ERR_TEXT[code] || 'نامشخص') + '). اگه لینک روی اینترنت من فیلتره یا فرمتش ساپورت نمیشه این پیام میاد.');
+}, true);
+function retryLoad() {
+  if (!currentSrc || currentSrc.startsWith('file:') || retryN >= 8) return false;
+  retryN++;
+  show('note', '⏳ اتصال به ویدیو قطع شد؛ دوباره تلاش میکنم (' + retryN + ')...');
+  clearTimeout(retryT);
+  const s = currentSrc;
+  retryT = setTimeout(() => { if (currentSrc !== s) return; currentSrc = ''; loadSource(s); }, Math.min(1000 * retryN, 5000));
+  return true;
+}
+function watchLoading(src) {
+  let tries = 0;
+  const check = () => {
+    if (currentSrc !== src || src.startsWith('file:') || v.readyState >= 1 || v.error) return;
+    tries++;
+    if (tries <= 3 && !hls) { try { v.load(); } catch {} setTimeout(check, 7000); }   // try again by itself
+    else show('note', '⏳ ویدیو هنوز لود نشده. اگه چند ثانیه دیگه هم نشد، لینک برای اینترنت تو کار نمیکنه.');
+  };
+  setTimeout(check, 7000);
+}
+
+// ---------- my controls: each one is an explicit command ----------
+$('dbgToggle').onclick = e => {
+  e.preventDefault();
+  const el = $('dbgLog'), open = el.style.display === 'none';
+  el.style.display = open ? 'block' : 'none'; $('dbgBtns').style.display = open ? 'inline' : 'none';
+  if (open) { el.textContent = DBG.join('\n'); el.scrollTop = el.scrollHeight; }
+};
+$('dbgCopy').onclick = () => {
+  const txt = 'UA: ' + navigator.userAgent + '\n' + DBG.join('\n');
+  const done = () => { $('dbgCopy').textContent = 'کپی شد ✓'; setTimeout(() => { $('dbgCopy').textContent = 'کپی'; }, 1500); };
+  try { navigator.clipboard.writeText(txt).then(done, () => { const r = document.createRange(); r.selectNodeContents($('dbgLog')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }); }
+  catch { const r = document.createRange(); r.selectNodeContents($('dbgLog')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+};
+['play', 'pause', 'waiting', 'stalled'].forEach(ev => v.addEventListener(ev, () => dlog('video ' + ev.toUpperCase() + ' @' + v.currentTime.toFixed(1) + (ev === 'play' || ev === 'pause' ? '   (because: ' + (lastWhy || '?') + ')' : ''))));
+$('bPlay').onclick = () => {
+  if (!ready()) return;
+  const w = (optUntil > performance.now()) ? optWant : S.want;            // what the button shows right now
+  dlog('PRESS ' + (w ? 'PAUSE' : 'PLAY') + ' | room: want=' + S.want + ' running=' + S.running + ' | websocket ' + (ws && ws.readyState === 1 ? 'up' : 'DOWN') + ' | ping ' + Math.round(myRtt) + 'ms');
+  optWant = !w; optUntil = performance.now() + 6000;                      // the button flips at once and stays until the server answers
+  if (w) { holdUntil = performance.now() + 5000; why('I pressed pause'); try { v.pause(); } catch {} cmd('pause'); }   // my own video stops at once
+  else { holdUntil = 0; cmd('play'); $('unlock').classList.remove('show'); unlockMedia(); }
+};
+// A tap is the permission the browser needs to let this video play by itself later (important on phones).
+let mediaUnlocked = false;
+function unlockMedia() {
+  // The browser only allows sound after a tap. This must NEVER change what the room is doing: the first tap on a device
+  // used to restart the video right after the person had pressed pause (so pause "did not work" the first time).
+  if (mediaUnlocked || !hasSrc()) return;
+  if (performance.now() < holdUntil) return;                 // the person just pressed pause: leave the video alone
+  if (!v.paused) { mediaUnlocked = true; return; }           // already playing: the browser already allows it
+  dlog('first tap: unlocking sound');
+  const p = v.play();
+  if (p && p.then) p.then(() => { mediaUnlocked = true; if (!(S && S.running) || stopping()) { why('unlock finished, room is paused'); v.pause(); } }).catch(() => {});
+}
+['touchend', 'click'].forEach(ev => document.addEventListener(ev, unlockMedia, { passive: true }));
+$('bBack').onclick = () => { if (ready()) cmd('seek', { time: Math.max(0, expectedPos() - 10) }); };
+$('bFwd').onclick = () => { if (ready()) cmd('seek', { time: expectedPos() + 10 }); };
+$('bSync').onclick = () => { if (ready()) cmd('sync'); };
+$('rate').onchange = e => cmd('rate', { rate: parseFloat(e.target.value) });
+
+$('seek').addEventListener('input', e => { dragging = true; $('time').textContent = fmt(parseFloat(e.target.value)) + ' / ' + fmt(dur()); });
+$('seek').addEventListener('change', e => { dragging = false; cmd('seek', { time: parseFloat(e.target.value) }); });
+
+['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(ev => $('seek').addEventListener(ev, () => setTimeout(() => { dragging = false; }, 80)));
+$('vol').oninput = e => { v.volume = parseFloat(e.target.value); v.muted = v.volume === 0; $('bMute').textContent = v.muted ? '🔇' : '🔊'; };
+$('bMute').onclick = () => { v.muted = !v.muted; $('bMute').textContent = v.muted ? '🔇' : '🔊'; };
+
+$('bFs').onclick = () => {
+  const st = $('stage');
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  } else if (st.classList.contains('fs')) {
+    st.classList.remove('fs');
+  } else if (st.requestFullscreen) st.requestFullscreen().catch(() => st.classList.add('fs'));
+  else if (st.webkitRequestFullscreen) st.webkitRequestFullscreen();
+  else st.classList.add('fs');                    // iPhone: fills the screen but keeps OUR controls
+};
+
+$('load').onclick = () => {
+  const src = $('src').value.trim();
+  if (!src) return;
+  if (!/^https?:\/\//i.test(src)) { show('note', 'لینک باید با http:// یا https:// شروع بشه'); return; }
+  cmd('load', { src });
+};
+$('unlock').onclick = () => { $('unlock').classList.remove('show'); tryPlay(); };
+
+document.addEventListener('keyup', e => { if (e.code === 'Space' && !/TEXTAREA/.test(document.activeElement.tagName) && !(document.activeElement.tagName === 'INPUT' && document.activeElement.type === 'text')) e.preventDefault(); });
+document.addEventListener('keydown', e => {
+  if (!S || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
+  if (e.code === 'Space') { e.preventDefault(); $('bPlay').click(); }
+  else if (e.code === 'ArrowLeft') cmd('seek', { time: Math.max(0, expectedPos() - 5) });
+  else if (e.code === 'ArrowRight') cmd('seek', { time: expectedPos() + 5 });
+});
+
+// Local file: each person picks the same file on their own device
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const name = 'file:' + f.name;
+  if (hls) { hls.destroy(); hls = null; }
+  v.pause();
+  clearSources();
+  v.src = URL.createObjectURL(f);
+  v.load();
+  localFileName = name;
+  currentSrc = name;
+  $('src').value = '';
+  show('note', '');
+  if (!S || S.src !== name) cmd('load', { src: name });   // new video for everyone; if it's already the room's video, just attach
+  e.target.value = '';
+};
+
+// Subtitles (local only): SRT or VTT
+$('sub').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  let text = await f.text();
+  if (!/^WEBVTT/.test(text.trim())) {
+    text = 'WEBVTT\n\n' + text.replace(/\r/g, '').replace(/(\d+:\d+:\d+),(\d+)/g, '$1.$2');
+  }
+  for (const t of [...v.querySelectorAll('track')]) t.remove();
+  const tr = document.createElement('track');
+  tr.kind = 'subtitles'; tr.label = 'Subtitle'; tr.default = true;
+  tr.src = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
+  v.appendChild(tr);
+  setTimeout(() => { if (v.textTracks[0]) v.textTracks[0].mode = 'showing'; }, 200);
+};
+
+// ---------- UI ----------
+function fmt(t) {
+  t = Math.max(0, Math.floor(t || 0));
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+}
+function updateUI() {
+  if (!S) { $('dbg').textContent = ''; return; }
+  const exp = expectedPos();
+  $('bPlay').textContent = ((optUntil > performance.now()) ? optWant : S.want) ? '⏸' : '▶';
+  if ($('rate').value !== String(S.rate)) {
+    if (![...$('rate').options].some(o => o.value === String(S.rate))) {
+      const o = document.createElement('option'); o.value = o.textContent = String(S.rate); o.textContent = S.rate + 'x'; $('rate').appendChild(o);
+    }
+    $('rate').value = String(S.rate);
+  }
+  const d = dur();
+  if (!dragging) {
+    $('seek').max = d || 1;
+    $('seek').value = exp;
+    $('time').textContent = fmt(exp) + ' / ' + fmt(d);
+  }
+  $('dbg').textContent = 'اتاق: ' + (S.running ? '▶ در حال پخش' : (S.want ? '⏳ منتظر' : '⏸ متوقف')) + ' | ' + fmt(exp) + (myRtt ? ' | تأخیر: ' + Math.round(myRtt) + 'ms' : '');
+}
+function renderUsers(users) {
+  const box = $('users');
+  box.textContent = '';
+  for (const u of users) {
+    let status;
+    if (!u.loaded) status = '⚠️ ویدیو لود نشده' + (u.err ? ' (' + (ERR_TEXT[u.err] || 'خطا') + ')' : '') + (u.rs != null ? ' [rs' + u.rs + ' ns' + u.ns + ']' : '');
+    else if (u.buffering) status = '⏳ در حال بارگذاری';
+    else if (u.drift === null) status = '…';
+    else {
+      const a = Math.abs(u.drift);
+      const icon = a < 0.3 ? '✅' : (a < 1 ? '🟡' : '🔴');
+      status = icon + ' ' + (u.drift >= 0 ? '+' : '−') + a.toFixed(2) + ' ثانیه';
+    }
+    const d = document.createElement('div');
+    d.className = 'user';
+    d.textContent = u.name + (u.id === myId ? ' (من)' : '') + ' ' + (u.playing ? '▶' : '⏸') + ' — ' + status;
+    box.appendChild(d);
+  }
+}
+function describe(m) {
+  switch (m.action) {
+    case 'play':  return m.by + ' پخش کرد';
+    case 'pause': return m.by + ' متوقف کرد';
+    case 'seek':  return m.by + ' رفت به ' + fmt(m.pos);
+    case 'rate':  return m.by + ' سرعت رو ' + m.rate + 'x کرد';
+    case 'load':  return m.by + ' ویدیو رو عوض کرد';
+    case 'sync':  return m.by + ' همه رو همگام کرد';
+    default:      return m.by + ' ' + m.action;
+  }
+}
+function addLog(t, kind) {
+  const d = document.createElement('div');
+  if (kind === 'sys') d.className = 'sys';
+  else if (kind) d.className = 'me';
+  d.textContent = t;
+  $('log').appendChild(d);
+  $('log').scrollTop = 1e9;
+}
+function sendMsg() {
+  const t = $('msg').value.trim(); if (!t) return;
+  send({ type: 'chat', text: t }); addLog(myName + ': ' + t, true); $('msg').value = '';
+}
+$('send').onclick = sendMsg;
+$('msg').onkeydown = e => { if (e.key === 'Enter') sendMsg(); };
+
+// ---------- join ----------
+try { $('nameIn').value = localStorage.getItem('wt_name') || ''; } catch {}
+function join() {
+  myName = ($('nameIn').value || '').trim().slice(0, 20) || 'مهمان';
+  try { localStorage.setItem('wt_name', myName); } catch {}
+  $('join').classList.remove('show');
+  connect();
+}
+$('joinBtn').onclick = join;
+$('nameIn').onkeydown = e => { if (e.key === 'Enter') join(); };
+$('rename').onclick = e => { e.preventDefault(); location.reload(); };
+$('bInvite').onclick = () => {
+  const link = location.origin + location.pathname + '?room=' + encodeURIComponent(room);
+  const done = () => { $('bInvite').textContent = 'کپی شد ✓'; setTimeout(() => { $('bInvite').textContent = '📋 کپی لینک دعوت'; }, 1800); };
+  const fallback = () => {
+    const ta = document.createElement('textarea'); ta.value = link; ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch { prompt('لینک اتاق:', link); }
+    ta.remove();
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(link).then(done, fallback); else fallback();
+};
+
+// ================= MX-Player style controls (all local to this device, except seek/play/pause/speed which are shared) =================
+const stg = $('stage'), gst = $('gest');
+let locked = false, uiTimer = null, aspectI = 0, lastTap = { t: 0, x: 0 }, tapT = null, G = null, lkey = '', lt = 0;
+const ASPECT = [['contain', 'اندازه‌ی اصلی'], ['cover', 'پر کردن صفحه'], ['fill', 'کشیده']];
+const inFs = () => stg.classList.contains('fs') || document.fullscreenElement === stg;
+function toast(t, ms) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms || 900); }
+function showUI() { stg.classList.remove('ui-hide'); clearTimeout(uiTimer); if (inFs() && !locked) uiTimer = setTimeout(() => stg.classList.add('ui-hide'), 3500); }
+
+// loading states: the person must always see that something is happening
+let contactAt = Date.now(), wasWait = false, polling = false;
+const wsLive = () => !!(ws && ws.readyState === 1);
+// "No contact with the server": socket down and no HTTP answer for 1.5 s, or the server stopped talking for 6 s,
+// or my command has had no answer for 1.5 s. The video then FREEZES behind a clear loading screen until contact is back.
+function netWait() {
+  if (!S) return false;
+  const idle = Date.now() - contactAt;
+  return (!wsLive() && idle > 1500) || (wsLive() && idle > 6000) || !!(pending && Date.now() - pending.at > 1500 && idle > 1500);
+}
+function updateLoader() {
+  const nw = netWait(), idle = Math.round((Date.now() - contactAt) / 1000);
+  let t = '', sub = '';
+  if (!S) {
+    if (Date.now() - roomFull < 8000) { t = 'اتاق دو نفره پره'; sub = 'به‌محض خالی شدن جا، خودکار واردش میشی'; }
+    else { t = 'در حال اتصال به اتاق…'; sub = 'چند ثانیه صبر کن'; }
+  }
+  else if (nw && pending && wsLive()) { t = 'سرور دیر جواب می‌ده…'; sub = 'فرمانت ارسال شده؛ منتظر تأیید سرور. ویدیو متوقف شده و بعد از اتصال ادامه پیدا می‌کنه (' + idle + ' ثانیه)'; }
+  else if (nw) { t = 'ارتباط با سرور قطع شد'; sub = 'ویدیو متوقف شده؛ به‌محض وصل شدن دوباره، همه‌چیز خودش ادامه پیدا می‌کنه (' + idle + ' ثانیه)'; }
+  else if (hasSrc() && !v.error) {
+    if (!hasVideo() || (bufReported && S.want)) { t = 'در حال بارگذاری ویدیو…'; sub = 'اینترنت خودت کنده؛ بقیه منتظرت می‌مونن'; }
+    else if (S.want && !S.running && S.waiting && S.waiting.length) { t = 'منتظر ' + S.waiting.join('، ') + '…'; sub = 'همه با هم شروع می‌کنن'; }
+  }
+  const key = t + '|' + (nw ? 'n' : sub), now = Date.now();
+  if (key !== lkey) { lkey = key; lt = now; }
+  const ok = nw || now - lt > 450;                 // a real outage shows at once; short blips never flash
+  $('loader').classList.toggle('on', ok && !!t);
+  if (t) { $('loaderTxt').textContent = t; $('loaderSub').textContent = sub; }
+  if (wasWait && !nw) { needAlign = true; toast('✓ وصل شدی؛ همه‌چیز ادامه پیدا کرد', 1600); }
+  wasWait = nw;
+}
+// websocket blocked but plain HTTP works? keep asking the room state over HTTP, so that counts as "connected"
+setInterval(async () => {
+  if (!S || wsLive() || polling) return;
+  polling = true; const t0 = Date.now();
+  try {
+    const r = await fetch('/state?room=' + encodeURIComponent(room), { cache: 'no-store' });
+    if (r.ok) { const m = await r.json(); contactAt = Date.now(); onPong({ t0, ts: m.serverNow }); onState(m); }
+  } catch {}
+  polling = false;
+}, 1500);
+
+// gestures: tap = show/hide controls · double tap sides = ∓10s, middle = play/pause · swipe sideways = seek ·
+// swipe up/down on the left = brightness, on the right = volume
+gst.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  try { gst.setPointerCapture(e.pointerId); } catch {}
+  const r = gst.getBoundingClientRect();
+  G = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, left: r.left, mode: '', pos: S ? expectedPos() : 0, vol: v.volume, dim: +$('dim').style.opacity || 0, target: 0 };
+});
+gst.addEventListener('pointermove', e => {
+  if (!G || locked) return;
+  const dx = e.clientX - G.x, dy = e.clientY - G.y;
+  if (!G.mode) {
+    if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+    G.mode = Math.abs(dx) > Math.abs(dy) ? 'seek' : ((G.x - G.left) < G.w / 2 ? 'bright' : 'vol');
+  }
+  if (G.mode === 'seek') {
+    G.target = Math.max(0, Math.min(dur() || 1e9, G.pos + dx / G.w * 120));
+    const d = Math.round(G.target - G.pos); toast('⏩ ' + fmt(G.target) + '  (' + (d >= 0 ? '+' : '−') + Math.abs(d) + 's)', 1500);
+  } else if (G.mode === 'bright') {
+    const o = Math.max(0, Math.min(0.8, G.dim - dy / G.h * 1.2)); $('dim').style.opacity = o; toast('☀️ ' + Math.round((1 - o / 0.8) * 100) + '%');
+  } else {
+    const val = Math.max(0, Math.min(1, G.vol - dy / G.h * 1.2)); v.volume = val; v.muted = val === 0;
+    $('vol').value = val; $('bMute').textContent = v.muted ? '🔇' : '🔊'; toast('🔊 ' + Math.round(val * 100) + '%');
+  }
+});
+gst.addEventListener('pointerup', e => {
+  const g = G; G = null; if (!g) return;
+  if (g.mode === 'seek') { if (ready()) cmd('seek', { time: g.target }); return; }
+  if (g.mode) return;
+  if (locked) { $('bUnlock').classList.add('on'); clearTimeout(gst.u); gst.u = setTimeout(() => $('bUnlock').classList.remove('on'), 2500); return; }
+  if (e.pointerType === 'mouse') { $('bPlay').click(); return; }
+  const now = Date.now(), third = (e.clientX - g.left) / g.w;
+  if (now - lastTap.t < 320 && Math.abs(e.clientX - lastTap.x) < 80) {
+    clearTimeout(tapT); lastTap.t = 0;
+    if (third < 0.33) { $('bBack').click(); toast('⏪ ۱۰ ثانیه'); } else if (third > 0.66) { $('bFwd').click(); toast('⏩ ۱۰ ثانیه'); } else $('bPlay').click();
+  } else {
+    lastTap = { t: now, x: e.clientX }; clearTimeout(tapT);
+    tapT = setTimeout(() => { if (inFs() && !stg.classList.contains('ui-hide')) stg.classList.add('ui-hide'); else showUI(); }, 330);
+  }
+});
+gst.addEventListener('pointercancel', () => { G = null; });
+gst.addEventListener('dblclick', () => { if (!locked) $('bFs').click(); });
+
+$('bLock').onclick = () => { locked = true; stg.classList.add('locked'); toast('🔒 قفل شد؛ برای باز کردن یک‌بار بزن و 🔓 رو لمس کن', 2200); };
+$('bUnlock').onclick = e => { e.stopPropagation(); locked = false; stg.classList.remove('locked'); $('bUnlock').classList.remove('on'); showUI(); };
+$('bAspect').onclick = () => { aspectI = (aspectI + 1) % ASPECT.length; v.style.objectFit = ASPECT[aspectI][0]; toast('▭ ' + ASPECT[aspectI][1]); };
+if (document.pictureInPictureEnabled && v.requestPictureInPicture) {
+  $('bPip').style.display = '';
+  $('bPip').onclick = () => (document.pictureInPictureElement ? document.exitPictureInPicture() : v.requestPictureInPicture()).catch(() => toast('تصویر در تصویر پشتیبانی نمیشه'));
+}
+$('bFs').addEventListener('click', () => setTimeout(showUI, 120));
+document.addEventListener('fullscreenchange', () => {
+  try { if (document.fullscreenElement) screen.orientation.lock('landscape').catch(() => {}); else screen.orientation.unlock(); } catch {}
+  showUI();
+});
+</script>
+</body>
+</html>

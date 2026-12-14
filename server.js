@@ -8,6 +8,22 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);
 const short = s => (s || '').slice(0, 6);
 const INDEX = path.join(__dirname, 'public', 'index.html');
 const INDEX2 = path.join(__dirname, 'index.html');   // fallback if index.html was uploaded next to server.js
+const LOBBY = path.join(__dirname, 'public', 'lobby.html');
+const LOBBY2 = path.join(__dirname, 'lobby.html');
+const MAX_PER_ROOM = 2;                               // "two-person lobby"
+const ROOM_RE = /^[A-Za-z0-9_-]{4,50}$/;              // a room name must look like this (the lobby makes random 12-letter ones)
+
+function sendPage(res, files) {
+  const tryNext = i => {
+    if (i >= files.length) { res.writeHead(500); return res.end('page not found'); }
+    fs.readFile(files[i], (err, data) => {
+      if (err) return tryNext(i + 1);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(data);
+    });
+  };
+  tryNext(0);
+}
 
 const server = http.createServer((req, res) => {
   // Render health check: answer instantly without touching the disk
@@ -26,15 +42,6 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.url.startsWith('/debug')) {       // open  https://YOUR-SITE/debug  to see every room right now
-    const out = [...rooms.values()].map(r => ({
-      room: r.id, src: r.src.slice(0, 60), want: r.want, running: isRunning(r), pos: +posNow(r).toFixed(1), rate: r.rate,
-      stopInMs: Math.max(0, r.stopAt - Date.now()),
-      clients: [...r.clients].map(c => ({ name: c.name, cid: short(c.cid), connectedSec: Math.round((Date.now() - c.joinedAt) / 1000), rttMs: Math.round(c.rtt), playing: !!c.playing, loaded: c.loaded, buffering: c.buffering && !c.forced, forced: c.forced, drift: c.drift })),
-    }));
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ time: new Date().toISOString(), rooms: out }, null, 2));
-  }
   if (req.url.startsWith('/state?')) {     // HTTP twin of the websocket state (used when the websocket is blocked)
     const room = rooms.get((new URL(req.url, 'http://x').searchParams.get('room') || '').slice(0, 50));
     if (!room) { res.writeHead(404); return res.end('no room'); }
@@ -42,11 +49,10 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify(stateMsg(room)));
   }
   if (req.url.startsWith('/favicon')) { res.writeHead(204); return res.end(); }
-  fs.readFile(INDEX, (err0, data0) => fs.readFile(err0 ? INDEX2 : INDEX, (err, data) => {
-    if (err) { res.writeHead(500); return res.end('index.html not found'); }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(data);
-  }));
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname !== '/' && u.pathname !== '/index.html') { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }
+  const hasRoom = ROOM_RE.test(u.searchParams.get('room') || '');
+  sendPage(res, hasRoom ? [INDEX, INDEX2] : [LOBBY, LOBBY2]);     // no room in the address -> the lobby
 });
 
 const wss = new WebSocketServer({ server });
@@ -199,8 +205,23 @@ function applyCmd(room, ws, m) {
 }
 
 wss.on('connection', (ws, req) => {
+  ws.on('error', e => log('WS error', e && e.message));
   const url = new URL(req.url, 'http://localhost');
-  const room = getRoom((url.searchParams.get('room') || 'default').slice(0, 50));
+  const roomId = url.searchParams.get('room') || '';
+  if (!ROOM_RE.test(roomId)) { try { ws.close(1008, 'bad room'); } catch {} return; }
+  const cidIn = (url.searchParams.get('cid') || '').slice(0, 60);
+  const existing = rooms.get(roomId);
+  if (existing) {
+    // the same browser tab reconnecting does not count as a new person
+    const others = [...existing.clients].filter(c => !(cidIn && c.cid === cidIn));
+    if (others.length >= MAX_PER_ROOM) {
+      log('FULL ', roomId, '(a 3rd person tried to enter)');
+      sendTo(ws, { type: 'full' });
+      try { ws.close(1013, 'room full'); } catch {}
+      return;
+    }
+  }
+  const room = getRoom(roomId);
   ws.id = nextId++;
   ws.name = (url.searchParams.get('name') || 'مهمان').trim().slice(0, 20) || 'مهمان';
   ws.loaded = false;
@@ -311,7 +332,7 @@ wss.on('connection', (ws, req) => {
     const before = isRunning(room);
     commit(room);
     room.clients.delete(ws);
-    if (room.clients.size === 0) { rooms.delete(room.id); return; }
+    if (room.clients.size === 0) { rooms.delete(room.id); log('ROOM closed (everybody left)', room.id, '| open rooms=' + rooms.size); return; }
     if (isRunning(room) !== before) {
       if (!before) scheduleStart(room);
       broadcast(room);
