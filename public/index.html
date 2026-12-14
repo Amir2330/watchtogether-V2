@@ -51,6 +51,27 @@
   .seekrow #seek{flex:1;min-width:0}
   .overlay{touch-action:manipulation}
   #note{display:none}
+  video::cue{background:rgba(0,0,0,.65);font-size:1.1em}
+  .vwrap{position:relative;flex:1;min-height:0;display:flex;background:#000;overflow:hidden}
+  .vwrap video{flex:1;width:100%;min-height:0}
+  #stage.fs .vwrap video,#stage:fullscreen .vwrap video{height:100%;max-height:none}
+  #dim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:1}
+  #gest{position:absolute;inset:0;z-index:2;touch-action:none;-webkit-user-select:none;user-select:none}
+  #toast{position:absolute;top:14%;left:50%;transform:translateX(-50%);background:#000b;color:#fff;padding:8px 16px;border-radius:20px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:4;white-space:nowrap}
+  #toast.on{opacity:1}
+  #loader{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:3;pointer-events:none;color:#fff;background:#0004;font-size:14px}
+  #loader.on{display:flex}
+  #loader{background:#000a;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);text-align:center;padding:16px}
+  #loader .spin{width:54px;height:54px;border-width:5px}
+  #loaderTxt{font-size:17px}
+  #loaderSub{opacity:.8;font-size:13px;max-width:85%}
+  .spin{width:38px;height:38px;border:4px solid #fff4;border-top-color:var(--accent);border-radius:50%;animation:sp .9s linear infinite;flex:none}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #bUnlock{position:absolute;bottom:14px;right:14px;z-index:6;display:none;background:#000b;color:#fff;border-radius:50%;width:48px;height:48px;padding:0}
+  #bUnlock.on{display:inline-flex}
+  #stage.fs .ctl,#stage:fullscreen .ctl{position:absolute;left:0;right:0;bottom:0;z-index:4;background:linear-gradient(transparent,#000e);transition:opacity .25s}
+  #stage.fs.ui-hide .ctl,#stage:fullscreen.ui-hide .ctl{opacity:0;pointer-events:none}
+  #stage.locked .ctl{display:none}
 </style>
 </head>
 <body>
@@ -66,7 +87,13 @@
   <div id="wait" class="box" style="background:#5a3a1a"></div>
 
   <div id="stage">
-    <video id="v" playsinline preload="auto"></video>
+    <div class="vwrap">
+      <video id="v" playsinline preload="auto"></video>
+      <div id="dim"></div><div id="gest"></div>
+      <div id="toast"></div>
+      <div id="loader"><i class="spin"></i><b id="loaderTxt"></b><small id="loaderSub"></small></div>
+      <button id="bUnlock" title="باز کردن قفل">🔓</button>
+    </div>
     <div class="ctl">
       <div class="seekrow"><input id="seek" type="range" min="0" max="1" step="0.1" value="0"><span id="time">0:00 / 0:00</span></div>
       <button id="bPlay" class="main">▶</button>
@@ -79,6 +106,9 @@
       <button id="bMute" title="صدا (فقط برای من)">🔊</button>
       <input id="vol" type="range" min="0" max="1" step="0.05" value="1" title="صدا (فقط برای من)">
       <button id="bSync" title="همگام‌سازی همه">🔄</button>
+      <button id="bAspect" title="اندازه‌ی تصویر">▭</button>
+      <button id="bPip" title="تصویر در تصویر" style="display:none">🗗</button>
+      <button id="bLock" title="قفل صفحه">🔒</button>
       <button id="bFs" title="تمام صفحه">⛶</button>
     </div>
   </div>
@@ -336,7 +366,7 @@ function connect() {
   sock.onerror = () => {};
   sock.onmessage = e => {
     if (ws !== sock) return;
-    lastMsgAt = Date.now();
+    lastMsgAt = contactAt = Date.now();
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.type === 'hello') myId = m.id;
     else if (m.type === 'pong') onPong(m);
@@ -390,7 +420,7 @@ function onState(m) {
   if (S && (m.rev < S.rev || (m.rev === S.rev && !m.resync))) { dlog('state rev ' + m.rev + ' ignored (old)'); return; }
   dlog('STATE rev=' + m.rev + ' want=' + m.want + ' running=' + m.running + (m.stopAt ? ' stopIn=' + Math.round(m.stopAt - serverNow()) + 'ms' : '') + (m.action ? ' ← ' + (m.by || '') + ' ' + m.action : '') + (m.resync ? ' (resync)' : ''));
   holdUntil = 0; optUntil = 0;
-  if (pending && m.rev > pending.rev) pending = null;
+  if (pending && m.rev > pending.rev) { if (Date.now() - pending.at > 700) toast('✓ اعمال شد'); pending = null; }
   if (!S || S.rev === -1) needAlign = true;     // just (re)connected: line up once
   S = m;
   if (m.src) restoreInfo = null;
@@ -434,6 +464,8 @@ function tick() {
   checkBuffering();
   updateUI();
   setBlockMute(!!(S && !S.running && S.want && bufReported));
+  updateLoader();
+  if (netWait()) { if (!v.paused) { why('waiting for the server'); v.pause(); } return; }
   { const pl = !v.paused, ld = hasVideo(); if (pl !== lastPlaying || ld !== lastLoaded) { lastPlaying = pl; lastLoaded = ld; sendReport(); } }
   // Phones often do not load a video until play() is called. Start the loading ourselves (muted, so no tap is needed).
   if (S && !hasVideo() && hasSrc() && !v.error && v.paused) {
@@ -754,6 +786,109 @@ function join() {
 $('joinBtn').onclick = join;
 $('nameIn').onkeydown = e => { if (e.key === 'Enter') join(); };
 $('rename').onclick = e => { e.preventDefault(); location.reload(); };
+
+// ================= MX-Player style controls (all local to this device, except seek/play/pause/speed which are shared) =================
+const stg = $('stage'), gst = $('gest');
+let locked = false, uiTimer = null, aspectI = 0, lastTap = { t: 0, x: 0 }, tapT = null, G = null, lkey = '', lt = 0;
+const ASPECT = [['contain', 'اندازه‌ی اصلی'], ['cover', 'پر کردن صفحه'], ['fill', 'کشیده']];
+const inFs = () => stg.classList.contains('fs') || document.fullscreenElement === stg;
+function toast(t, ms) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms || 900); }
+function showUI() { stg.classList.remove('ui-hide'); clearTimeout(uiTimer); if (inFs() && !locked) uiTimer = setTimeout(() => stg.classList.add('ui-hide'), 3500); }
+
+// loading states: the person must always see that something is happening
+let contactAt = Date.now(), wasWait = false, polling = false;
+const wsLive = () => !!(ws && ws.readyState === 1);
+// "No contact with the server": socket down and no HTTP answer for 1.5 s, or the server stopped talking for 6 s,
+// or my command has had no answer for 1.5 s. The video then FREEZES behind a clear loading screen until contact is back.
+function netWait() {
+  if (!S) return false;
+  const idle = Date.now() - contactAt;
+  return (!wsLive() && idle > 1500) || (wsLive() && idle > 6000) || !!(pending && Date.now() - pending.at > 1500 && idle > 1500);
+}
+function updateLoader() {
+  const nw = netWait(), idle = Math.round((Date.now() - contactAt) / 1000);
+  let t = '', sub = '';
+  if (!S) { t = 'در حال اتصال به اتاق…'; sub = 'چند ثانیه صبر کن'; }
+  else if (nw && pending && wsLive()) { t = 'سرور دیر جواب می‌ده…'; sub = 'فرمانت ارسال شده؛ منتظر تأیید سرور. ویدیو متوقف شده و بعد از اتصال ادامه پیدا می‌کنه (' + idle + ' ثانیه)'; }
+  else if (nw) { t = 'ارتباط با سرور قطع شد'; sub = 'ویدیو متوقف شده؛ به‌محض وصل شدن دوباره، همه‌چیز خودش ادامه پیدا می‌کنه (' + idle + ' ثانیه)'; }
+  else if (hasSrc() && !v.error) {
+    if (!hasVideo() || (bufReported && S.want)) { t = 'در حال بارگذاری ویدیو…'; sub = 'اینترنت خودت کنده؛ بقیه منتظرت می‌مونن'; }
+    else if (S.want && !S.running && S.waiting && S.waiting.length) { t = 'منتظر ' + S.waiting.join('، ') + '…'; sub = 'همه با هم شروع می‌کنن'; }
+  }
+  const key = t + '|' + (nw ? 'n' : sub), now = Date.now();
+  if (key !== lkey) { lkey = key; lt = now; }
+  const ok = nw || now - lt > 450;                 // a real outage shows at once; short blips never flash
+  $('loader').classList.toggle('on', ok && !!t);
+  if (t) { $('loaderTxt').textContent = t; $('loaderSub').textContent = sub; }
+  if (wasWait && !nw) { needAlign = true; toast('✓ وصل شدی؛ همه‌چیز ادامه پیدا کرد', 1600); }
+  wasWait = nw;
+}
+// websocket blocked but plain HTTP works? keep asking the room state over HTTP, so that counts as "connected"
+setInterval(async () => {
+  if (!S || wsLive() || polling) return;
+  polling = true; const t0 = Date.now();
+  try {
+    const r = await fetch('/state?room=' + encodeURIComponent(room), { cache: 'no-store' });
+    if (r.ok) { const m = await r.json(); contactAt = Date.now(); onPong({ t0, ts: m.serverNow }); onState(m); }
+  } catch {}
+  polling = false;
+}, 1500);
+
+// gestures: tap = show/hide controls · double tap sides = ∓10s, middle = play/pause · swipe sideways = seek ·
+// swipe up/down on the left = brightness, on the right = volume
+gst.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  try { gst.setPointerCapture(e.pointerId); } catch {}
+  const r = gst.getBoundingClientRect();
+  G = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, left: r.left, mode: '', pos: S ? expectedPos() : 0, vol: v.volume, dim: +$('dim').style.opacity || 0, target: 0 };
+});
+gst.addEventListener('pointermove', e => {
+  if (!G || locked) return;
+  const dx = e.clientX - G.x, dy = e.clientY - G.y;
+  if (!G.mode) {
+    if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+    G.mode = Math.abs(dx) > Math.abs(dy) ? 'seek' : ((G.x - G.left) < G.w / 2 ? 'bright' : 'vol');
+  }
+  if (G.mode === 'seek') {
+    G.target = Math.max(0, Math.min(dur() || 1e9, G.pos + dx / G.w * 120));
+    const d = Math.round(G.target - G.pos); toast('⏩ ' + fmt(G.target) + '  (' + (d >= 0 ? '+' : '−') + Math.abs(d) + 's)', 1500);
+  } else if (G.mode === 'bright') {
+    const o = Math.max(0, Math.min(0.8, G.dim - dy / G.h * 1.2)); $('dim').style.opacity = o; toast('☀️ ' + Math.round((1 - o / 0.8) * 100) + '%');
+  } else {
+    const val = Math.max(0, Math.min(1, G.vol - dy / G.h * 1.2)); v.volume = val; v.muted = val === 0;
+    $('vol').value = val; $('bMute').textContent = v.muted ? '🔇' : '🔊'; toast('🔊 ' + Math.round(val * 100) + '%');
+  }
+});
+gst.addEventListener('pointerup', e => {
+  const g = G; G = null; if (!g) return;
+  if (g.mode === 'seek') { if (ready()) cmd('seek', { time: g.target }); return; }
+  if (g.mode) return;
+  if (locked) { $('bUnlock').classList.add('on'); clearTimeout(gst.u); gst.u = setTimeout(() => $('bUnlock').classList.remove('on'), 2500); return; }
+  if (e.pointerType === 'mouse') { $('bPlay').click(); return; }
+  const now = Date.now(), third = (e.clientX - g.left) / g.w;
+  if (now - lastTap.t < 320 && Math.abs(e.clientX - lastTap.x) < 80) {
+    clearTimeout(tapT); lastTap.t = 0;
+    if (third < 0.33) { $('bBack').click(); toast('⏪ ۱۰ ثانیه'); } else if (third > 0.66) { $('bFwd').click(); toast('⏩ ۱۰ ثانیه'); } else $('bPlay').click();
+  } else {
+    lastTap = { t: now, x: e.clientX }; clearTimeout(tapT);
+    tapT = setTimeout(() => { if (inFs() && !stg.classList.contains('ui-hide')) stg.classList.add('ui-hide'); else showUI(); }, 330);
+  }
+});
+gst.addEventListener('pointercancel', () => { G = null; });
+gst.addEventListener('dblclick', () => { if (!locked) $('bFs').click(); });
+
+$('bLock').onclick = () => { locked = true; stg.classList.add('locked'); toast('🔒 قفل شد؛ برای باز کردن یک‌بار بزن و 🔓 رو لمس کن', 2200); };
+$('bUnlock').onclick = e => { e.stopPropagation(); locked = false; stg.classList.remove('locked'); $('bUnlock').classList.remove('on'); showUI(); };
+$('bAspect').onclick = () => { aspectI = (aspectI + 1) % ASPECT.length; v.style.objectFit = ASPECT[aspectI][0]; toast('▭ ' + ASPECT[aspectI][1]); };
+if (document.pictureInPictureEnabled && v.requestPictureInPicture) {
+  $('bPip').style.display = '';
+  $('bPip').onclick = () => (document.pictureInPictureElement ? document.exitPictureInPicture() : v.requestPictureInPicture()).catch(() => toast('تصویر در تصویر پشتیبانی نمیشه'));
+}
+$('bFs').addEventListener('click', () => setTimeout(showUI, 120));
+document.addEventListener('fullscreenchange', () => {
+  try { if (document.fullscreenElement) screen.orientation.lock('landscape').catch(() => {}); else screen.orientation.unlock(); } catch {}
+  showUI();
+});
 </script>
 </body>
 </html>

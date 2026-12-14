@@ -35,6 +35,12 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ time: new Date().toISOString(), rooms: out }, null, 2));
   }
+  if (req.url.startsWith('/state?')) {     // HTTP twin of the websocket state (used when the websocket is blocked)
+    const room = rooms.get((new URL(req.url, 'http://x').searchParams.get('room') || '').slice(0, 50));
+    if (!room) { res.writeHead(404); return res.end('no room'); }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(stateMsg(room)));
+  }
   if (req.url.startsWith('/favicon')) { res.writeHead(204); return res.end(); }
   fs.readFile(INDEX, (err0, data0) => fs.readFile(err0 ? INDEX2 : INDEX, (err, data) => {
     if (err) { res.writeHead(500); return res.end('index.html not found'); }
