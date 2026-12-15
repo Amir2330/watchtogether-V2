@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
+const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);   // shows up in Render > Logs
@@ -13,7 +14,51 @@ const LOBBY2 = path.join(__dirname, 'lobby.html');
 const START = path.join(__dirname, 'public', 'start.html');
 const START2 = path.join(__dirname, 'start.html');
 const MAX_PER_ROOM = 2;                               // "two-person lobby"
-const ROOM_RE = /^[A-Za-z0-9_-]{4,50}$/;              // a room name must look like this (the lobby makes random 12-letter ones)
+const ROOM_RE = /^[A-Za-z0-9_-]{4,50}$/;              // a room name must look like this (the server makes random 12-letter ones)
+const MULTI_MAX = 2;                                  // hard limit: no room ever holds more than two people
+
+/*
+  ROOM SETTINGS (created by the lobby through POST /api/create)
+    private: only the invite link opens it; it is never listed anywhere.
+    public : listed in the lobby, and everybody (also the link holder) must type the password once.
+  After the password is right the server gives the browser a cookie for THAT room; the page, the websocket
+  and the HTTP fallbacks all check it, so index.html did not need any change.
+  Old links like ?room=ourroom (no settings) keep working as private two-person rooms.
+*/
+const metas = new Map();   // roomId -> { kind, title, host, max, pwHash, tokens:Set, createdAt, emptySince }
+const fails = new Map();   // ip -> { n, until }  (wrong-password limiter)
+const ALPHA = 'abcdefghijkmnpqrstuvwxyz23456789';
+const sha = s => crypto.createHash('sha256').update('wt|' + s).digest();
+const clientIp = req => ((req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '');
+function parseCookies(req) {
+  const o = {};
+  (req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = p.slice(i + 1).trim(); });
+  return o;
+}
+function hasAccess(req, id) {
+  const m = metas.get(id);
+  if (!m || m.kind !== 'public') return true;
+  const t = parseCookies(req)['wt_' + id];
+  return !!t && m.tokens.has(t);
+}
+function grantCookie(req, res, id, m, extra) {
+  const t = crypto.randomBytes(18).toString('hex');
+  if (m.tokens.size > 60) m.tokens.clear();
+  m.tokens.add(t);
+  const secure = (req.headers['x-forwarded-proto'] || '') === 'https' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', 'wt_' + id + '=' + t + '; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax' + secure);
+  return extra;
+}
+function jsonOut(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+function readJson(req, res, cb) {
+  let body = '';
+  req.on('data', c => { body += c; if (body.length > 4000) req.destroy(); });
+  req.on('end', () => { let m; try { m = JSON.parse(body); } catch { return jsonOut(res, 400, { error: 'bad' }); } cb(m || {}); });
+}
+const cleanText = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 
 function sendPage(res, files) {
   const tryNext = i => {
@@ -38,6 +83,7 @@ const server = http.createServer((req, res) => {
       let m; try { m = JSON.parse(body); } catch { res.writeHead(400); return res.end('bad'); }
       const room = m && typeof m.room === 'string' ? rooms.get(m.room.slice(0, 50)) : null;
       if (!room || typeof m.cmd !== 'string') { res.writeHead(404); return res.end('no room'); }
+      if (!hasAccess(req, room.id)) { res.writeHead(403); return res.end('password'); }
       const actor = { name: String(m.name || '').trim().slice(0, 20) || 'مهمان', cid: String(m.cid || '').slice(0, 60), readyState: 3 };
       if (m.cmd === 'close') { closeRoom(room, actor.name); res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
       applyCmd(room, actor, { type: 'cmd', cmd: m.cmd, seq: m.seq, src: m.src, time: m.time, rate: m.rate });
@@ -48,14 +94,78 @@ const server = http.createServer((req, res) => {
   if (req.url.startsWith('/state?')) {     // HTTP twin of the websocket state (used when the websocket is blocked)
     const room = rooms.get((new URL(req.url, 'http://x').searchParams.get('room') || '').slice(0, 50));
     if (!room) { res.writeHead(404); return res.end('no room'); }
+    if (!hasAccess(req, room.id)) { res.writeHead(403); return res.end('password'); }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify(stateMsg(room)));
   }
   if (req.url.startsWith('/favicon')) { res.writeHead(204); return res.end(); }
   const u = new URL(req.url, 'http://x');
+
+  // ---------- lobby API ----------
+  if (req.method === 'GET' && u.pathname === '/api/rooms') {       // public rooms only (never the password, never private rooms)
+    const now = Date.now(), list = [];
+    for (const [id, m] of metas) {
+      if (m.kind !== 'public') continue;
+      const live = rooms.get(id);
+      if (!live && (m.emptySince || now - m.createdAt > 90000)) continue;
+      list.push({ id, title: m.title, host: m.host, count: live ? live.clients.size : 0, max: m.max, t: m.createdAt });
+    }
+    list.sort((a, b) => b.t - a.t);
+    return jsonOut(res, 200, { rooms: list.slice(0, 50) });
+  }
+  if (req.method === 'GET' && u.pathname === '/api/info') {        // the lobby asks this after a code was typed
+    const id = (u.searchParams.get('room') || '').slice(0, 50), m = metas.get(id);
+    if (!m) return jsonOut(res, 200, { exists: false });
+    const live = rooms.get(id);
+    return jsonOut(res, 200, { exists: true, kind: m.kind, title: m.kind === 'public' ? m.title : '', count: live ? live.clients.size : 0, max: m.max });
+  }
+  if (req.method === 'POST' && u.pathname === '/api/create') {
+    return readJson(req, res, b => {
+      if (metas.size >= 400) return jsonOut(res, 503, { error: 'busy' });
+      const kind = b.kind === 'public' ? 'public' : 'private';
+      const pw = cleanText(b.pw, 30);
+      if (kind === 'public' && pw.length < 3) return jsonOut(res, 400, { error: 'pw' });
+      let max = parseInt(b.max, 10);
+      max = MULTI_MAX;                                               // whatever the client asks, a room is always two people
+      let id = '';
+      do { const rb = crypto.randomBytes(12); id = Array.from(rb, x => ALPHA[x % ALPHA.length]).join(''); } while (metas.has(id) || rooms.has(id));
+      const m = {
+        kind, max,
+        title: cleanText(b.title, 30) || (max > 2 ? 'تماشای گروهی' : 'تماشای دو نفره'),
+        host: cleanText(b.name, 20) || 'مهمان',
+        pwHash: kind === 'public' ? sha(pw) : null,
+        tokens: new Set(), createdAt: Date.now(), emptySince: 0,
+      };
+      metas.set(id, m);
+      if (kind === 'public') grantCookie(req, res, id, m);           // the creator does not have to type the password
+      log('CREATE', kind, id, 'max=' + max, '| rooms with settings=' + metas.size);
+      jsonOut(res, 200, { room: id, kind });
+    });
+  }
+  if (req.method === 'POST' && u.pathname === '/api/join') {
+    return readJson(req, res, b => {
+      const id = cleanText(b.room, 50), m = metas.get(id), ip = clientIp(req), f = fails.get(ip);
+      if (f && f.until > Date.now() && f.n >= 8) return jsonOut(res, 429, { error: 'slow' });
+      if (!m || m.kind !== 'public') return jsonOut(res, 404, { error: 'none' });
+      const ok = crypto.timingSafeEqual(sha(String(b.pw || '').slice(0, 30)), m.pwHash);
+      if (!ok) {
+        const n = f && f.until > Date.now() ? f.n + 1 : 1;
+        fails.set(ip, { n, until: Date.now() + 10 * 60 * 1000 });
+        return jsonOut(res, 403, { error: 'pw' });
+      }
+      fails.delete(ip);
+      grantCookie(req, res, id, m);
+      jsonOut(res, 200, { room: id });
+    });
+  }
   if (u.pathname === '/lobby' || u.pathname === '/lobby.html') return sendPage(res, [LOBBY, LOBBY2]);
   if (u.pathname !== '/' && u.pathname !== '/index.html') { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }
-  const hasRoom = ROOM_RE.test(u.searchParams.get('room') || '');
+  const roomParam = u.searchParams.get('room') || '';
+  const hasRoom = ROOM_RE.test(roomParam);
+  if (hasRoom && !hasAccess(req, roomParam)) {      // public room, no password given yet -> the lobby asks for it
+    res.writeHead(302, { Location: '/lobby?join=' + encodeURIComponent(roomParam), 'Cache-Control': 'no-store' });
+    return res.end();
+  }
   sendPage(res, hasRoom ? [INDEX, INDEX2] : [START, START2]);     // no room in the address -> the start page
 });
 
@@ -157,6 +267,7 @@ function usersMsg(room) {
 function closeRoom(room, by) {
   log('ROOM closed by', by, room.id, '| open rooms=' + (rooms.size - 1));
   rooms.delete(room.id);
+  metas.delete(room.id);
   for (const c of [...room.clients]) {
     c.dupe = true;                                  // skip the normal "left the room" handling
     sendTo(c, { type: 'closed', by });
@@ -226,11 +337,17 @@ wss.on('connection', (ws, req) => {
   const roomId = url.searchParams.get('room') || '';
   if (!ROOM_RE.test(roomId)) { try { ws.close(1008, 'bad room'); } catch {} return; }
   const cidIn = (url.searchParams.get('cid') || '').slice(0, 60);
+  if (!hasAccess(req, roomId)) {                       // public room: the password was not entered in this browser
+    sendTo(ws, { type: 'denied' });
+    try { ws.close(1008, 'password'); } catch {}
+    return;
+  }
+  const cap = MAX_PER_ROOM;                            // always two
   const existing = rooms.get(roomId);
   if (existing) {
     // the same browser tab reconnecting does not count as a new person
     const others = [...existing.clients].filter(c => !(cidIn && c.cid === cidIn));
-    if (others.length >= MAX_PER_ROOM) {
+    if (others.length >= cap) {
       log('FULL ', roomId, '(a 3rd person tried to enter)');
       sendTo(ws, { type: 'full' });
       try { ws.close(1013, 'room full'); } catch {}
@@ -238,6 +355,7 @@ wss.on('connection', (ws, req) => {
     }
   }
   const room = getRoom(roomId);
+  { const mt = metas.get(roomId); if (mt) mt.emptySince = 0; }
   ws.id = nextId++;
   ws.name = (url.searchParams.get('name') || 'مهمان').trim().slice(0, 20) || 'مهمان';
   ws.loaded = false;
@@ -350,7 +468,7 @@ wss.on('connection', (ws, req) => {
     const before = isRunning(room);
     commit(room);
     room.clients.delete(ws);
-    if (room.clients.size === 0) { rooms.delete(room.id); log('ROOM closed (everybody left)', room.id, '| open rooms=' + rooms.size); return; }
+    if (room.clients.size === 0) { rooms.delete(room.id); { const mt = metas.get(room.id); if (mt) mt.emptySince = Date.now(); } log('ROOM closed (everybody left)', room.id, '| open rooms=' + rooms.size); return; }
     if (isRunning(room) !== before) {
       if (!before) scheduleStart(room);
       broadcast(room);
@@ -387,6 +505,16 @@ setInterval(() => {
     if (sig !== room.usersSig || Date.now() - (room.usersAt || 0) > 4000) { room.usersSig = sig; room.usersAt = Date.now(); toAll(room, msg); }
   }
 }, 1000);
+
+// settings of rooms nobody is in anymore are forgotten after 2 minutes (a short network blip keeps the room's password)
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, m] of metas) {
+    if (rooms.has(id)) continue;
+    if (now - (m.emptySince || m.createdAt) > 120000) metas.delete(id);
+  }
+  for (const [ip, f] of fails) if (f.until < now) fails.delete(ip);
+}, 30000);
 
 // drop dead connections (mobile networks / tunnels)
 setInterval(() => {

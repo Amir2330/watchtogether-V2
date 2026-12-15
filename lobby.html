@@ -2,166 +2,341 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<meta name="theme-color" content="#5d6169">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>تماشای مشترک | لابی</title>
 <style>
-  :root {
-    --bg: #14141a; --card: #1e1e28; --text: #eee; --muted: #9a9aab;
-    --pink: #ff5c8a; --orange: #ff8a4c; --violet: #7c5cff; --sky: #38b6ff; --green: #3ddc97;
-  }
+  :root { --bg:#5d6169; --card:#70747c; --text:#f4f5f7; --muted:#d3d6dc; }
   * { box-sizing: border-box; }
   html, body { min-height: 100%; }
   body {
-    margin: 0; color: var(--text); font-family: Tahoma, system-ui, sans-serif;
-    background:
-      radial-gradient(700px 420px at 85% -5%, rgba(255,92,138,.22), transparent 70%),
-      radial-gradient(700px 420px at 15% -5%, rgba(124,92,255,.22), transparent 70%),
-      var(--bg);
-    display: flex; align-items: center; justify-content: center;
-    padding: 24px 18px calc(24px + env(safe-area-inset-bottom, 0px));
+    margin: 0; background: radial-gradient(1200px 600px at 50% -10%, #8a8e96 0%, var(--bg) 65%);
+    color: var(--text); font-family: Tahoma, system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
   }
-  .wrap { width: 100%; max-width: 900px; }
-
-  header { text-align: center; margin-bottom: 30px; }
-  .logo {
-    width: 72px; height: 72px; margin: 0 auto 14px; border-radius: 22px; font-size: 38px;
-    display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(135deg, var(--pink), var(--violet));
-    box-shadow: 0 12px 30px rgba(124,92,255,.35);
-  }
-  h1 { margin: 0 0 8px; font-size: 34px; }
-  .sub { color: var(--muted); margin: 0; font-size: 15px; line-height: 1.8; }
-
-  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-
+  .wrap { width: 100%; max-width: 860px; text-align: center; margin: auto; }
+  h1 { margin: 0 0 6px; font-size: 28px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 14px; }
+  .choices { display: flex; gap: 14px; justify-content: center; max-width: 620px; margin: 0 auto; }
   .big {
-    position: relative; overflow: hidden; text-align: right; color: #fff; cursor: pointer;
-    border: 0; border-radius: 26px; padding: 26px 24px 22px; min-height: 280px;
-    font-family: inherit; display: flex; flex-direction: column; gap: 14px;
-    box-shadow: 0 16px 36px rgba(0,0,0,.45);
-    transition: transform .15s ease, box-shadow .15s ease;
+    flex: 1 1 0; min-height: 168px; border: 1px solid rgba(255,255,255,.4); border-radius: 20px; color: #fff; cursor: pointer;
+    font-family: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 7px; padding: 16px 12px; position: relative; overflow: hidden;
+    box-shadow: 0 14px 34px rgba(0,0,0,.45); transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   }
-  .big::after {            /* soft light in the corner so each card feels lit */
-    content: ""; position: absolute; width: 240px; height: 240px; border-radius: 50%;
-    top: -90px; left: -80px; background: rgba(255,255,255,.16); pointer-events: none;
+  .big .ico { font-size: 42px; line-height: 1; }
+  .big .t { font-size: 20px; font-weight: bold; }
+  .big .d { font-size: 12.5px; opacity: .92; max-width: 220px; line-height: 1.7; }
+  .two { background: linear-gradient(135deg, #ff5c8a 0%, #ff8a4c 100%); }
+  .two:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 20px 42px rgba(255,92,138,.45); }
+  .two:active { transform: scale(.98); }
+  .multi { background: linear-gradient(135deg, #7c5cff 0%, #38b6ff 100%); filter: saturate(.75) brightness(.9); }
+  .multi:active { transform: scale(.98); }
+  .soon {
+    position: absolute; top: 16px; left: -42px; transform: rotate(-35deg); background: #000a; color: #fff;
+    padding: 5px 46px; font-size: 12px; letter-spacing: .5px;
   }
-  .two   { background: linear-gradient(140deg, #ff4f86 0%, #ff8a4c 100%); }
-  .multi { background: linear-gradient(140deg, #7c5cff 0%, #2fb4ff 100%); }
-  .two:hover   { transform: translateY(-4px); box-shadow: 0 22px 44px rgba(255,92,138,.45); }
-  .multi:hover { transform: translateY(-4px); box-shadow: 0 22px 44px rgba(124,92,255,.45); }
-  .big:active { transform: scale(.98); }
-  .big:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-
-  .top { display: flex; align-items: center; justify-content: space-between; position: relative; z-index: 1; }
-  .ico {
-    width: 64px; height: 64px; border-radius: 20px; font-size: 34px;
-    display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.22);
-  }
-  .tag {
-    font-size: 12px; padding: 5px 12px; border-radius: 20px; background: rgba(0,0,0,.28); white-space: nowrap;
-  }
-  .t { font-size: 25px; font-weight: bold; position: relative; z-index: 1; }
-  .d { font-size: 14px; line-height: 1.9; opacity: .95; position: relative; z-index: 1; flex: 1; }
-  .go {
-    position: relative; z-index: 1; display: block; text-align: center; font-size: 16px; font-weight: bold;
-    padding: 13px 16px; border-radius: 16px; background: #fff;
-  }
-  .two .go   { color: #e0345f; }
-  .multi .go { color: #5a3fe0; }
-  .multi .go.soon { background: rgba(255,255,255,.28); color: #fff; }
-
-  .rules { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
-  .rule {
-    display: flex; gap: 12px; align-items: center; background: var(--card); border-radius: 16px;
-    padding: 14px 16px; font-size: 13.5px; line-height: 1.8; color: #c9c9d6;
-  }
-  .rule .ri {
-    flex: none; width: 38px; height: 38px; border-radius: 12px; font-size: 19px;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .rule:nth-child(1) .ri { background: rgba(61,220,151,.18); }
-  .rule:nth-child(2) .ri { background: rgba(56,182,255,.18); }
-
+  .foot { color: var(--muted); font-size: 12.5px; margin-top: 20px; line-height: 1.9; }
   #toast {
     position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(20px); background: #000d; color: #fff;
     padding: 12px 22px; border-radius: 28px; font-size: 15px; opacity: 0; pointer-events: none; transition: all .25s ease; z-index: 5;
   }
   #toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media (max-width: 640px) {
+    .choices { flex-direction: column; }
+    .big { min-height: 120px; }
+    h1 { font-size: 24px; }
+  }
 
-  @media (max-width: 700px) {
-    .choices, .rules { grid-template-columns: 1fr; }
-    .big { min-height: 0; padding: 22px 20px 20px; }
-    h1 { font-size: 28px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .big, #toast { transition: none; }
-    .big:hover { transform: none; }
-  }
+  /* ---- code box, public rooms, dialogs ---- */
+  .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 760px; margin: 22px auto 0; text-align: right; }
+  .card { background: rgba(112,116,124,.55); border: 1px solid rgba(255,255,255,.25); border-radius: 18px; padding: 16px;
+    box-shadow: 0 10px 26px rgba(0,0,0,.3); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .card h2 { margin: 0 0 4px; font-size: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card p { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.8; }
+  .row { display: flex; gap: 8px; }
+  input, select { font: inherit; font-size: 14px; color: #fff; background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.3);
+    border-radius: 12px; padding: 11px 12px; min-width: 0; width: 100%; outline: none; }
+  input::placeholder { color: rgba(255,255,255,.5); }
+  input:focus, select:focus { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.14); }
+  select option { color: #111; }
+  .btn { font: inherit; font-size: 14px; font-weight: bold; cursor: pointer; color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 12px;
+    padding: 10px 16px; background: linear-gradient(160deg, #8d9199, #5b5f67); white-space: nowrap; transition: transform .12s ease, filter .12s ease;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .btn:hover { filter: brightness(1.12); } .btn:active { transform: scale(.96); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.pri { background: linear-gradient(135deg, #ff5c8a, #ff8a4c); border-color: rgba(255,255,255,.55); }
+  .btn.ghost { background: transparent; }
+  .mini { padding: 4px 10px; font-size: 15px; border-radius: 10px; }
+  #list { display: flex; flex-direction: column; gap: 8px; max-height: 210px; overflow-y: auto; padding-inline-end: 2px; }
+  .room { display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.18); border-radius: 14px;
+    padding: 9px 12px; animation: pop .35s ease both; }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+  .room .inf { flex: 1; min-width: 0; }
+  .room .nm { font-weight: bold; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room .mt { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .room .btn { padding: 7px 14px; font-size: 13px; }
+  .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 18px 6px; line-height: 1.9; }
+  .ov { position: fixed; inset: 0; background: rgba(10,11,14,.62); display: none; align-items: center; justify-content: center; padding: 18px; z-index: 10;
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  .ov.on { display: flex; }
+  .dlg { width: 100%; max-width: 400px; background: #6b6f77; border: 1px solid rgba(255,255,255,.4); border-radius: 22px; padding: 20px;
+    text-align: right; box-shadow: 0 24px 60px rgba(0,0,0,.6); animation: pop .3s ease both; }
+  .dlg h3 { margin: 0 0 4px; font-size: 18px; } .dlg .hint { margin: 0 0 14px; font-size: 12.5px; color: var(--muted); line-height: 1.8; }
+  .lbl { display: block; font-size: 12.5px; color: var(--muted); margin: 12px 0 6px; }
+  .seg { display: flex; gap: 8px; }
+  .seg button { flex: 1; font: inherit; font-size: 13px; color: #fff; cursor: pointer; padding: 10px 6px; border-radius: 12px; line-height: 1.6;
+    background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.25); transition: all .15s ease; -webkit-tap-highlight-color: transparent; }
+  .seg button small { display: block; font-size: 11px; opacity: .8; }
+  .seg button.on { background: linear-gradient(135deg, #ff5c8a, #ff8a4c); border-color: #fff; }
+  .acts { display: flex; gap: 8px; margin-top: 18px; } .acts .btn { flex: 1; }
+  .err { color: #ffd0d6; font-size: 12.5px; min-height: 18px; margin-top: 8px; }
+  @media (max-width: 640px) { .panels { grid-template-columns: 1fr; } }
+  body { overflow-x: hidden; }
+  .wrap { position: relative; z-index: 1; }
+  #orb { position: fixed; left: 0; top: 0; width: 460px; height: 460px; margin: -230px 0 0 -230px; border-radius: 50%; pointer-events: none; z-index: 0;
+    will-change: transform; filter: blur(34px);
+    background: radial-gradient(circle, rgba(235,238,244,.5) 0%, rgba(200,205,214,.26) 42%, rgba(190,195,205,0) 70%); }
+  .big .ico { animation: bob 3.2s ease-in-out infinite; }
+  .multi .ico { animation-delay: -1.2s; }
+  @keyframes bob { 50% { transform: translateY(-7px) rotate(-4deg); } }
+  .chev { display: inline-flex; direction: ltr; margin-top: 2px; }
+  .chev svg { width: 16px; height: 16px; margin-inline-start: -6px; opacity: .3; animation: ch 1.2s ease-in-out infinite; }
+  .chev svg:nth-child(2) { animation-delay: .15s; } .chev svg:nth-child(3) { animation-delay: .3s; }
+  @keyframes ch { 0%,100% { opacity: .3; transform: translateX(0); } 50% { opacity: 1; transform: translateX(-4px); } }
+  .tw { display: inline-block; letter-spacing: 6px; animation: tw 2.2s ease-in-out infinite; }
+  @keyframes tw { 50% { opacity: .35; transform: scale(.9); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
 </head>
 <body>
+<div id="orb"></div>
 <div class="wrap">
-  <header>
-    <div class="logo">🎬</div>
-    <h1>تماشای مشترک</h1>
-    <p class="sub">با هم فیلم و انیمه ببینید؛ پلی، پاز و جلو و عقب برای هر دو یکیه.</p>
-  </header>
+  <h1>🎬 تماشای مشترک</h1>
+  <p class="sub">با هم فیلم و انیمه ببینید؛ پلی، پاز و جلو و عقب برای هر دو یکیه.</p>
 
   <div class="choices">
     <button class="big two" id="two">
-      <span class="top"><span class="ico">👫</span><span class="tag">۲ نفر</span></span>
+      <span class="ico">👫</span>
       <span class="t">لابی دو نفره</span>
       <span class="d">یه اتاق خصوصی بساز و لینکش رو برای نفر دوم بفرست</span>
-      <span class="go">ساخت اتاق</span>
+      <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></span>
     </button>
 
     <button class="big multi" id="multi">
-      <span class="top"><span class="ico">👥</span><span class="tag">چند نفر</span></span>
-      <span class="t">لابی چند نفره</span>
+      <span class="soon">به زودی</span>
+      <span class="ico">👥</span>
+      <span class="t">لابی چند نفره ‹به زودی...›</span>
       <span class="d">تماشای دسته‌جمعی با چند نفر</span>
-      <span class="go soon">به زودی...</span>
+      <span class="tw">✦ ✦ ✦</span>
     </button>
   </div>
 
-  <div class="rules">
-    <div class="rule">
-      <span class="ri">🔒</span>
-      <span>هر بار که دکمه رو بزنی یه اتاق جدید با اسم تصادفی ساخته میشه که فقط کسی که لینکش رو داره می‌تونه واردش بشه.</span>
-    </div>
-    <div class="rule">
-      <span class="ri">🧹</span>
-      <span>وقتی هر دو نفر از اتاق خارج بشن، اتاق خودکار بسته میشه.</span>
-    </div>
+  <div class="panels">
+    <section class="card">
+      <h2>🔑 ورود با کد اتاق</h2>
+      <p>کد اتاق رو بزن. اتاق عمومی رمز می‌خواد؛ اتاق خصوصی فقط با لینک دعوت باز میشه (لینک رو هم می‌تونی همین‌جا بچسبونی).</p>
+      <div class="row">
+        <input id="code" dir="ltr" placeholder="کد اتاق یا لینک" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200">
+        <button class="btn" id="goCode">ورود</button>
+      </div>
+      <div class="err" id="codeErr"></div>
+    </section>
+
+    <section class="card">
+      <h2><span>🌐 اتاق‌های عمومی</span><button class="btn ghost mini" id="refresh" title="تازه‌سازی">↻</button></h2>
+      <p>برای ورود به هر اتاق رمزش رو از سازنده بگیر.</p>
+      <div id="list"><div class="empty">در حال بارگذاری...</div></div>
+    </section>
+  </div>
+
+  <div class="foot">
+    هر بار یه اتاق جدید با اسم تصادفی ساخته میشه. اتاق خصوصی فقط با لینک دعوت باز میشه و اتاق عمومی با رمز.<br>
+    وقتی همه از اتاق خارج بشن، اتاق خودکار بسته میشه.
   </div>
 </div>
+
+<!-- create room -->
+<div class="ov" id="mk"><div class="dlg">
+  <h3 id="mkT">ساخت اتاق</h3>
+  <p class="hint" id="mkH"></p>
+  <span class="lbl">نوع اتاق</span>
+  <div class="seg" id="kind">
+    <button type="button" data-k="private" class="on">🔒 خصوصی<small>فقط با لینک دعوت</small></button>
+    <button type="button" data-k="public">🌐 عمومی<small>توی لیست میاد، با رمز</small></button>
+  </div>
+  <span class="lbl">اسم اتاق (اختیاری)</span>
+  <input id="title" maxlength="30" placeholder="مثلاً: شب انیمه" autocomplete="off">
+  <div id="pwBox" hidden>
+    <span class="lbl">رمز اتاق (حداقل ۳ حرف)</span>
+    <input id="pw" maxlength="30" placeholder="رمز رو به دوستت بگو" autocomplete="off" dir="ltr">
+  </div>
+  <div class="err" id="mkErr"></div>
+  <div class="acts"><button class="btn pri" id="mkGo">ساخت اتاق</button><button class="btn ghost" id="mkX">انصراف</button></div>
+</div></div>
+
+<!-- password -->
+<div class="ov" id="jn"><div class="dlg">
+  <h3>🔐 رمز اتاق</h3>
+  <p class="hint" id="jnH"></p>
+  <input id="jpw" maxlength="30" placeholder="رمز" autocomplete="off" dir="ltr">
+  <div class="err" id="jnErr"></div>
+  <div class="acts"><button class="btn pri" id="jnGo">ورود</button><button class="btn ghost" id="jnX">انصراف</button></div>
+</div></div>
+
 <div id="toast"></div>
 
 <script>
 const $ = id => document.getElementById(id);
 
-// 12 random characters from a 32-letter alphabet (no look-alike letters) = about 60 bits: impossible to guess
-function randomRoom() {
-  const A = 'abcdefghijkmnpqrstuvwxyz23456789';
-  const b = new Uint8Array(12);
-  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(b);
-  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
-  return Array.from(b, x => A[x % A.length]).join('');
-}
-
-$('two').onclick = () => {
-  location.href = '/?room=' + randomRoom();
-};
-
 let tt;
-$('multi').onclick = () => {
+function toast(t) {
   const el = $('toast');
-  el.textContent = '👥 لابی چند نفره به زودی میاد!';
-  el.classList.add('on');
-  clearTimeout(tt);
-  tt = setTimeout(() => el.classList.remove('on'), 2200);
+  el.textContent = t; el.classList.add('on');
+  clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 2600);
+}
+const myName = () => { try { return (localStorage.getItem('wt_name') || '').trim(); } catch { return ''; } };
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const enter = id => { location.href = '/?room=' + encodeURIComponent(id); };
+
+/* ---------- create a room ---------- */
+let kind = 'private', busy = false;
+function openMk() {
+  kind = 'private';
+  $('mkT').textContent = '👫 اتاق دو نفره';
+  $('mkH').textContent = 'یه اتاق فقط برای تو و یک نفر دیگه؛ نفر سوم نمی‌تونه وارد بشه.';
+  $('title').value = ''; $('pw').value = ''; $('mkErr').textContent = '';
+  setKind('private');
+  $('mk').classList.add('on');
+}
+function setKind(k) {
+  kind = k;
+  document.querySelectorAll('#kind button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  $('pwBox').hidden = k !== 'public';
+}
+document.querySelectorAll('#kind button').forEach(b => b.onclick = () => setKind(b.dataset.k));
+$('two').onclick = () => openMk();
+$('multi').onclick = () => toast('👥 لابی چند نفره به زودی میاد!');
+$('mkX').onclick = () => $('mk').classList.remove('on');
+$('mkGo').onclick = async () => {
+  if (busy) return;
+  const pw = $('pw').value.trim();
+  if (kind === 'public' && pw.length < 3) { $('mkErr').textContent = 'رمز باید حداقل ۳ حرف باشه.'; return; }
+  busy = true; $('mkGo').disabled = true; $('mkErr').textContent = '';
+  try {
+    const r = await post('/api/create', { kind, title: $('title').value, pw, max: 2, name: myName() });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    enter(j.room);
+  } catch (e) {
+    $('mkErr').textContent = 'ساخت اتاق نشد؛ دوباره امتحان کن.';
+    busy = false; $('mkGo').disabled = false;
+  }
 };
+
+/* ---------- password dialog ---------- */
+let joinId = '';
+function openJoin(id, title) {
+  joinId = id;
+  $('jnH').textContent = title ? 'اتاق «' + title + '» رمز می‌خواد.' : 'این اتاق رمز می‌خواد.';
+  $('jpw').value = ''; $('jnErr').textContent = '';
+  $('jn').classList.add('on');
+  setTimeout(() => $('jpw').focus(), 50);
+}
+$('jnX').onclick = () => { $('jn').classList.remove('on'); if (/[?&]join=/.test(location.search)) history.replaceState(null, '', '/lobby'); };
+async function submitJoin() {
+  const pw = $('jpw').value;
+  if (!pw) return;
+  $('jnGo').disabled = true; $('jnErr').textContent = '';
+  try {
+    const r = await post('/api/join', { room: joinId, pw });
+    if (r.ok) return enter(joinId);
+    $('jnErr').textContent = r.status === 403 ? 'رمز اشتباهه.' : r.status === 429 ? 'تلاش زیاد بود؛ چند دقیقه بعد دوباره امتحان کن.' : 'این اتاق دیگه وجود نداره.';
+    if (r.status === 404) loadRooms();
+  } catch { $('jnErr').textContent = 'ارتباط با سرور برقرار نشد.'; }
+  $('jnGo').disabled = false;
+}
+$('jnGo').onclick = submitJoin;
+$('jpw').onkeydown = e => { if (e.key === 'Enter') submitJoin(); };
+
+/* ---------- enter with a code (or a pasted link) ---------- */
+async function goCode() {
+  const v = $('code').value.trim(), err = $('codeErr');
+  err.textContent = '';
+  if (!v) return;
+  const link = v.match(/[?&]room=([A-Za-z0-9_-]{4,50})/);
+  if (link) return enter(link[1]);                              // an invite link: the server decides what happens next
+  if (!/^[A-Za-z0-9_-]{4,50}$/.test(v)) { err.textContent = 'کد اتاق درست نیست.'; return; }
+  $('goCode').disabled = true;
+  try {
+    const j = await (await fetch('/api/info?room=' + encodeURIComponent(v), { cache: 'no-store' })).json();
+    if (!j.exists) err.textContent = 'اتاقی با این کد پیدا نشد.';
+    else if (j.kind === 'private') err.textContent = '🔒 این اتاق خصوصیه؛ فقط با لینک دعوت میشه واردش شد.';
+    else openJoin(v, j.title);
+  } catch { err.textContent = 'ارتباط با سرور برقرار نشد.'; }
+  $('goCode').disabled = false;
+}
+$('goCode').onclick = goCode;
+$('code').onkeydown = e => { if (e.key === 'Enter') goCode(); };
+
+/* ---------- public rooms list ---------- */
+async function loadRooms() {
+  const box = $('list');
+  try {
+    const j = await (await fetch('/api/rooms', { cache: 'no-store' })).json();
+    box.textContent = '';
+    if (!j.rooms.length) {
+      const d = document.createElement('div'); d.className = 'empty';
+      d.textContent = 'الان اتاق عمومی‌ای نیست. خودت یکی بساز! 🎬';
+      box.appendChild(d); return;
+    }
+    for (const r of j.rooms) {
+      const row = document.createElement('div'); row.className = 'room';
+      const inf = document.createElement('div'); inf.className = 'inf';
+      const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = '🔐 ' + r.title;
+      const mt = document.createElement('div'); mt.className = 'mt'; mt.textContent = 'سازنده: ' + r.host + ' • ' + r.count + ' از ' + r.max + ' نفر';
+      inf.append(nm, mt);
+      const b = document.createElement('button'); b.className = 'btn';
+      const full = r.count >= r.max;
+      b.textContent = full ? 'پره' : 'ورود'; b.disabled = full;
+      b.onclick = () => openJoin(r.id, r.title);
+      row.append(inf, b); box.appendChild(row);
+    }
+  } catch {
+    box.textContent = '';
+    const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'لیست بارگذاری نشد.'; box.appendChild(d);
+  }
+}
+$('refresh').onclick = () => { loadRooms(); toast('لیست تازه شد'); };
+loadRooms();
+setInterval(() => { if (!document.hidden && !$('jn').classList.contains('on') && !$('mk').classList.contains('on')) loadRooms(); }, 6000);
+
+/* ---------- a public-room link opened without the password lands here: ?join=ROOM ---------- */
+(async () => {
+  const m = location.search.match(/[?&]join=([A-Za-z0-9_-]{4,50})/);
+  if (!m) return;
+  try {
+    const j = await (await fetch('/api/info?room=' + encodeURIComponent(m[1]), { cache: 'no-store' })).json();
+    if (j.exists && j.kind === 'public') return openJoin(m[1], j.title);
+  } catch {}
+  toast('این اتاق دیگه وجود نداره.');
+  history.replaceState(null, '', '/lobby');
+})();
+</script>
+<script>
+(function () {
+  const o = document.getElementById('orb'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let x = innerWidth / 2, y = innerHeight / 2, tx = x, ty = y, last = 0;
+  addEventListener('pointermove', e => { tx = e.clientX; ty = e.clientY; last = Date.now(); }, { passive: true });
+  (function loop(t) {
+    if (!calm && Date.now() - last > 2500) { tx = innerWidth / 2 + Math.sin(t / 2200) * innerWidth * .18; ty = innerHeight / 2 + Math.cos(t / 2600) * innerHeight * .15; }
+    x += (tx - x) * (calm ? 1 : .09); y += (ty - y) * (calm ? 1 : .09);
+    o.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    requestAnimationFrame(loop);
+  })(0);
+})();
 </script>
 </body>
 </html>

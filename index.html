@@ -2,6 +2,7 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<meta name="theme-color" content="#5d6169">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>تماشای مشترک</title>
@@ -73,11 +74,81 @@
   #stage.fs.ui-hide .ctl,#stage:fullscreen.ui-hide .ctl{opacity:0;pointer-events:none}
   #stage.locked .ctl{display:none}
   #netbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:none;max-width:92%;background:#000b;color:#fff;padding:6px 14px;border-radius:16px;font-size:12px;text-align:center;z-index:4;pointer-events:none}
+
+  /* ===== تم فیلی ===== */
+  :root{--bg:#5d6169;--card:#70747c;--text:#f4f5f7;--muted:#d3d6dc;--line:rgba(255,255,255,.3)}
+  body{background:linear-gradient(180deg,#6a6e75 0%,#575b62 100%);background-attachment:fixed}
+  button,.btn{border:1px solid var(--line);border-radius:12px;padding:8px 16px;min-height:40px}
+  .btn.sec,button.sec{background:#6a6f77}
+  input[type=text]{border:1px solid var(--line);border-radius:12px;background:#656a72;color:#fff}
+  input[type=text]::placeholder{color:#cfd2d8}
+  .box,.user,.dialog{background:#6a6e76;border:1px solid var(--line)}
+  .user{border-radius:999px;padding:5px 12px}
+  .dialog{border-radius:18px;box-shadow:0 18px 40px rgba(0,0,0,.35)}
+  #stage{border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.28)}
+  #stage.fs{border:0;box-shadow:none}
+  .ctl{background:#3f4248;border-top:1px solid rgba(255,255,255,.14)}
+  .ctl button,.ctl select{background:#585c64;border:1px solid rgba(255,255,255,.22);border-radius:10px}
+  .ctl button.main{background:var(--accent)}
+  .status{color:var(--muted)}
+  /* چت: کرم روشن، پیام‌ها ابری */
+  .chat{background:#fbf5e6;border:1px solid #fff;border-radius:18px;padding:12px;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+  #log{display:flex;flex-direction:column;gap:7px;height:clamp(150px,27vh,260px);padding:2px 2px 6px;margin-bottom:10px;border:1px solid #eadfc4;border-radius:14px;background:#fffaf0;padding:10px}
+  #log div{margin:0;width:fit-content;max-width:min(84%,540px);padding:8px 15px;border-radius:20px;line-height:1.75;word-break:break-word;
+    align-self:flex-end;background:#f2e8cc;border:1px solid #e0d2ae;color:#3a3226;font-size:14px}
+  #log .me{align-self:flex-start;background:#eaf3ff;border:2px solid #fff;color:#1f3a5f;box-shadow:0 1px 5px rgba(60,90,130,.22)}
+  #log .sys{align-self:center;background:rgba(0,0,0,.05);border:1px solid rgba(0,0,0,.08);border-radius:999px;padding:3px 12px;font-size:12px;color:#7a6f60}
+  .chat .row input{flex:1;min-width:0;background:#fff;color:#2b2b33;border:2px solid #9fd8f7;border-radius:999px;padding:9px 18px}
+  .chat .row input:focus{outline:0;border-color:#63bff0;box-shadow:0 0 0 3px rgba(159,216,247,.55)}
+  .chat .row input::placeholder{color:#9a958a}
+  .chat .row button{border-radius:999px;padding:8px 22px}
+  @media (max-width:600px){
+    .wrap{padding:10px}
+    .bar input[type=text]{flex:1 1 100%;min-width:0}
+    .bar button,.bar .btn{flex:1 1 auto;font-size:13px}
+    #log div{max-width:90%}
+    .dialog{min-width:0;width:min(92vw,340px);padding:20px}
+    .status{font-size:12px}
+  }
+
+  /* ===== چیدمان جدید اتاق: فیلی‌مشکی ===== */
+  :root{--bg:#121316;--card:#3f4248;--accent:#8fd3ff;--text:#eceef2;--muted:#a9adb5;--line:rgba(255,255,255,.12)}
+  body{background:radial-gradient(900px 480px at 50% -5%,#33363c 0%,#121316 60%) fixed}
+  .wrap{max-width:1480px;padding:14px;display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:12px;row-gap:0;
+    grid-template-areas:"bar bar" "note note" "wait wait" "stage chat" "status chat" "users chat"}
+  .bar{grid-area:bar;align-items:center;background:#25272c;border:1px solid var(--line);border-radius:18px;padding:10px 12px;margin-bottom:12px}
+  .brand{display:flex;align-items:center;gap:8px;padding:0 6px;font-size:15px;white-space:nowrap}
+  .brand .logo{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-size:12px;border:1px solid rgba(255,255,255,.3);background:linear-gradient(160deg,#8d9199,#4c5057)}
+  #note{grid-area:note}#wait{grid-area:wait}#stage{grid-area:stage}.status{grid-area:status}#users{grid-area:users}.chat{grid-area:chat}
+  .box{margin-bottom:10px}
+  #stage{border-radius:18px;border:1px solid var(--line)}
+  #stage.fs{border:0}
+  .vwrap{min-height:clamp(240px,44vh,620px)}
+  .ctl{background:#25272c}
+  button,.btn{background:#575b63;color:#fff;border:1px solid rgba(255,255,255,.18)}
+  .btn.sec,button.sec{background:#4a4d54}
+  .ctl button,.ctl select{background:#3a3d43}
+  #load,#send,#joinBtn,.ctl button.main{background:var(--accent);color:#0f2433;border-color:rgba(255,255,255,.4);font-weight:700}
+  input[type=text]{background:#2e3036;border:1px solid var(--line);color:#fff}
+  .dialog,.box,.user{background:#2e3036;border:1px solid var(--line)}
+  .user{display:flex;align-items:center;gap:8px;border-radius:999px;padding:4px 12px 4px 6px;font-size:12px}
+  .av{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:12px;font-weight:700;color:#fff;background:linear-gradient(160deg,#9a9ea6,#5b5f67)}
+  .status{margin:10px 2px 0;color:var(--muted)}
+  #users{margin-top:8px}
+  .chat{display:flex;flex-direction:column;min-height:0;margin:0;align-self:stretch}
+  #log{flex:1;height:0;min-height:120px}
+  .chat .row input{flex:1;min-width:0}
+  @media (max-width:900px){
+    .wrap{grid-template-columns:minmax(0,1fr);padding:10px;grid-template-areas:"bar" "note" "wait" "stage" "status" "users" "chat"}
+    .brand{display:none}
+    .chat{margin-top:12px;height:340px}
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="bar">
+    <div class="brand"><span class="logo">▶</span><b>تماشای مشترک</b></div>
     <input id="src" type="text" placeholder="لینک مستقیم mp4 / mkv / m3u8 را اینجا بگذار">
     <button id="load">پخش برای همه</button>
     <label class="btn sec">فایل از کامپیوتر<input id="file" type="file" accept="video/*,.mkv" hidden></label>
@@ -117,7 +188,7 @@
   <div class="status">
     <span><span class="dot" id="dot"></span><span id="conn">وارد نشدی</span></span>
     <span id="dbg"></span>
-    <span><button id="bInvite" class="sec" style="min-height:32px;padding:4px 12px;font-size:13px">📋 کپی لینک دعوت</button> &nbsp; <a href="#" id="rename" style="color:var(--accent)">تغییر اسم</a> &nbsp; <a href="/" style="color:var(--muted)">🏠 لابی</a></span>
+    <span><button id="bInvite" class="sec" style="min-height:32px;padding:4px 12px;font-size:13px">📋 کپی لینک دعوت</button> &nbsp; <button id="bClose" class="sec" style="min-height:32px;padding:4px 12px;font-size:13px;background:#7a2a3a">🚪 خروج و بستن اتاق</button> &nbsp; <a href="#" id="rename" style="color:var(--accent)">تغییر اسم</a> &nbsp; <a href="/lobby" style="color:var(--muted)">🏠 لابی</a></span>
   </div>
   <div id="users"></div>
 
@@ -139,11 +210,6 @@
 </div>
 <div id="unlock" class="overlay"><button id="unlockBtn" style="font-size:20px;padding:18px 28px">برای ادامه ضربه بزن ▶</button></div>
 
-<div id="dbgwrap" style="margin:14px 0 30px;font-size:12px;opacity:.9">
-  <a href="#dbg" id="dbgToggle" style="color:inherit">🐞 لاگ عیب‌یابی (برای فرستادن به من)</a>
-  <span id="dbgBtns" style="display:none"> <button id="dbgCopy" style="min-height:32px;padding:2px 10px">کپی</button></span>
-  <pre id="dbgLog" style="display:none;direction:ltr;text-align:left;max-height:260px;overflow:auto;background:#0006;padding:8px;border-radius:8px;white-space:pre-wrap;font-size:11px"></pre>
-</div>
 <script>
 /*
   The browser's own controls are gone. Every button sends an explicit command to the server,
@@ -180,6 +246,11 @@ let outbox = [], failN = 0;
 let cid = '';
 try { cid = sessionStorage.getItem('wt_cid') || ''; if (!cid) { cid = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('wt_cid', cid); } } catch { cid = Math.random().toString(36).slice(2); }
 let blockMute = false, prevMute = false, holdUntil = 0, pending = null;
+// Connection notices (offline bar, "connected again", video retry) show up ONLY when the person just did something
+// (touched a button, pressed a key) and has to wait. Otherwise everything reconnects silently in the background.
+let userAt = 0, nbShown = false;
+const userRecent = () => Date.now() - userAt < 15000 || !!pending;
+['pointerdown', 'touchstart', 'keydown'].forEach(t => addEventListener(t, () => { userAt = Date.now(); }, { capture: true, passive: true }));
 let myRtt = 0, playLatency = 150, playT0 = 0, needAlign = false, startTimer = null;                         // what the room looked like before the server went to sleep
 
 
@@ -347,7 +418,10 @@ function loadSource(src) {
 }
 
 // ---------- connection + clock ----------
+let roomClosed = false, iClosed = false;
+function goLobby() { location.href = '/'; }
 function connect() {
+  if (roomClosed) return;
   clearTimeout(reconnectTimer);
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -376,6 +450,16 @@ function connect() {
       $('conn').textContent = 'اتاق پره (دو نفره)؛ دوباره تلاش می‌کنم...';
       show('note', '⛔ این اتاق دو نفره‌ست و الان دو نفر توشن. اگه یکی بیرون بره (یا اتصالش قطع باشه) خودکار واردش میشی.');
     }
+    else if (m.type === 'closed') {
+      roomClosed = true;
+      clearTimeout(reconnectTimer);
+      if (!iClosed) {
+        $('dot').classList.remove('on');
+        $('conn').textContent = 'اتاق بسته شد';
+        show('note', '🚪 ' + (m.by || 'نفر دیگه') + ' اتاق رو بست. داری به لابی میری...');
+        setTimeout(goLobby, 1800);
+      }
+    }
     else if (m.type === 'pong') onPong(m);
     else if (m.type === 'state') onState(m);
     else if (m.type === 'users') renderUsers(m.users);
@@ -384,6 +468,7 @@ function connect() {
   };
 }
 function handleClosed(sock, reason) {
+  if (roomClosed) return;
   if (ws !== sock) return;
   dlog('CONNECTION LOST: ' + (reason || 'closed by network'));
   ws = null;
@@ -391,7 +476,7 @@ function handleClosed(sock, reason) {
   // S is kept: the room clock keeps running locally while we are offline, so buttons and playback stay alive.
   // The video itself does NOT come through our server, so a dropped connection must not stop it.
   // It keeps playing on its own; when we are back, the shared state only nudges it into place (no scene is skipped).
-  $('dot').classList.remove('on'); $('conn').textContent = 'قطع شد، تلاش مجدد... (ویدیو ادامه میده؛ اگه سرور خواب بود تا یک دقیقه طول میکشه)';
+  $('dot').classList.remove('on');                     // quiet: only the little dot changes, no text
   if (Date.now() - roomFull < 8000) $('conn').textContent = 'اتاق پره (دو نفره)؛ دوباره تلاش می‌کنم...';
   reconnectTimer = setTimeout(connect, Math.min(4000, 600 + failN++ * 500));
 }
@@ -596,7 +681,7 @@ v.addEventListener('error', () => {
 function retryLoad() {
   if (!currentSrc || currentSrc.startsWith('file:') || retryN >= 8) return false;
   retryN++;
-  show('note', '⏳ اتصال به ویدیو قطع شد؛ دوباره تلاش میکنم (' + retryN + ')...');
+  if (userRecent()) show('note', '⏳ اتصال به ویدیو قطع شد؛ دوباره تلاش میکنم (' + retryN + ')...');
   clearTimeout(retryT);
   const s = currentSrc;
   retryT = setTimeout(() => { if (currentSrc !== s) return; currentSrc = ''; loadSource(s); }, Math.min(1000 * retryN, 5000));
@@ -614,18 +699,6 @@ function watchLoading(src) {
 }
 
 // ---------- my controls: each one is an explicit command ----------
-$('dbgToggle').onclick = e => {
-  e.preventDefault();
-  const el = $('dbgLog'), open = el.style.display === 'none';
-  el.style.display = open ? 'block' : 'none'; $('dbgBtns').style.display = open ? 'inline' : 'none';
-  if (open) { el.textContent = DBG.join('\n'); el.scrollTop = el.scrollHeight; }
-};
-$('dbgCopy').onclick = () => {
-  const txt = 'UA: ' + navigator.userAgent + '\n' + DBG.join('\n');
-  const done = () => { $('dbgCopy').textContent = 'کپی شد ✓'; setTimeout(() => { $('dbgCopy').textContent = 'کپی'; }, 1500); };
-  try { navigator.clipboard.writeText(txt).then(done, () => { const r = document.createRange(); r.selectNodeContents($('dbgLog')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }); }
-  catch { const r = document.createRange(); r.selectNodeContents($('dbgLog')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
-};
 ['play', 'pause', 'waiting', 'stalled'].forEach(ev => v.addEventListener(ev, () => dlog('video ' + ev.toUpperCase() + ' @' + v.currentTime.toFixed(1) + (ev === 'play' || ev === 'pause' ? '   (because: ' + (lastWhy || '?') + ')' : ''))));
 $('bPlay').onclick = () => {
   if (!ready()) return;
@@ -758,7 +831,9 @@ function renderUsers(users) {
     }
     const d = document.createElement('div');
     d.className = 'user';
-    d.textContent = u.name + (u.id === myId ? ' (من)' : '') + ' ' + (u.playing ? '▶' : '⏸') + ' — ' + status;
+    const av = document.createElement('span'); av.className = 'av'; av.textContent = (u.name || '?').trim().charAt(0).toUpperCase();
+    const tx = document.createElement('span'); tx.textContent = u.name + (u.id === myId ? ' (من)' : '') + ' ' + (u.playing ? '▶' : '⏸') + ' — ' + status;
+    d.append(av, tx);
     box.appendChild(d);
   }
 }
@@ -799,6 +874,14 @@ function join() {
 $('joinBtn').onclick = join;
 $('nameIn').onkeydown = e => { if (e.key === 'Enter') join(); };
 $('rename').onclick = e => { e.preventDefault(); location.reload(); };
+$('bClose').onclick = () => {
+  if (!confirm('اتاق برای هر دو نفر بسته میشه و به لابی میری. مطمئنی؟')) return;
+  roomClosed = iClosed = true;
+  clearTimeout(reconnectTimer);
+  if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify({ type: 'close' })); } catch {} }
+  else { try { fetch('/cmd', { method: 'POST', keepalive: true, body: JSON.stringify({ room, name: myName, cid, cmd: 'close' }) }); } catch {} }
+  setTimeout(goLobby, 350);
+};
 $('bInvite').onclick = () => {
   const link = location.origin + location.pathname + '?room=' + encodeURIComponent(room);
   const done = () => { $('bInvite').textContent = 'کپی شد ✓'; setTimeout(() => { $('bInvite').textContent = '📋 کپی لینک دعوت'; }, 1800); };
@@ -848,11 +931,12 @@ function updateLoader() {
   // A lost connection must NEVER stop or cover the video: the video does not come through our server and the room clock keeps
   // running on this device. It is only a small notice; when the connection is back everything is lined up again by itself.
   const nb = $('netbar');
-  if (nw) {
+  if (nw && userRecent()) {
+    nbShown = true;
     nb.textContent = '📡 ' + (wsLive() ? 'سرور دیر جواب می‌ده' : 'ارتباط با سرور قطع شده') + ' (' + idle + ' ثانیه) — ویدیو ادامه داره و بعد از وصل شدن خودش همگام میشه';
     nb.style.display = 'block';
   } else nb.style.display = 'none';
-  if (wasWait && !nw) { needAlign = true; toast('✓ دوباره وصل شدی', 1600); }
+  if (wasWait && !nw) { needAlign = true; if (nbShown) toast('✓ دوباره وصل شدی', 1600); nbShown = false; }
   wasWait = nw;
 }
 // websocket blocked but plain HTTP works? keep asking the room state over HTTP, so that counts as "connected"
