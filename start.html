@@ -8,7 +8,7 @@
 <style>
   :root { --ink:#0e0f12; --text:#eef0f3; --muted:#a9adb5; }
   * { box-sizing: border-box; }
-  html { background: var(--ink); scroll-behavior: smooth; }
+  html { background: var(--ink); scroll-behavior: smooth; overflow-x: hidden; }
   body { margin: 0; overflow-x: hidden;
     background: radial-gradient(900px 520px at 50% 0%, #3b3e45 0%, var(--ink) 62%) fixed; color: var(--text);
     font-family: Tahoma, system-ui, sans-serif; transition: opacity .3s ease; }
@@ -48,7 +48,7 @@
   .hint i { display: block; width: 22px; height: 34px; margin: 0 auto 6px; border: 2px solid rgba(255,255,255,.45); border-radius: 12px; position: relative; }
   .hint i::after { content: ""; position: absolute; top: 6px; left: 50%; width: 4px; height: 7px; margin-left: -2px; border-radius: 3px; background: #fff; animation: wheel 1.6s ease-in-out infinite; }
   @keyframes wheel { 0% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(12px); } }
-  .story { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 30px 18px 80px; }
+  .story { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 30px 18px 80px; overflow-x: clip; }
   .story h2 { text-align: center; font-size: 22px; margin: 70px 0 6px; }
   .story .lead { text-align: center; color: var(--muted); font-size: 13.5px; margin: 0 0 22px; line-height: 1.9; }
   .rv { opacity: 0; transform: translateY(40px) scale(.97); filter: blur(6px); transition: opacity .8s ease, transform .8s cubic-bezier(.2,.8,.2,1), filter .8s ease; }
