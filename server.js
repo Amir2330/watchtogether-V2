@@ -10,6 +10,8 @@ const INDEX = path.join(__dirname, 'public', 'index.html');
 const INDEX2 = path.join(__dirname, 'index.html');   // fallback if index.html was uploaded next to server.js
 const LOBBY = path.join(__dirname, 'public', 'lobby.html');
 const LOBBY2 = path.join(__dirname, 'lobby.html');
+const START = path.join(__dirname, 'public', 'start.html');
+const START2 = path.join(__dirname, 'start.html');
 const MAX_PER_ROOM = 2;                               // "two-person lobby"
 const ROOM_RE = /^[A-Za-z0-9_-]{4,50}$/;              // a room name must look like this (the lobby makes random 12-letter ones)
 
@@ -51,9 +53,10 @@ const server = http.createServer((req, res) => {
   }
   if (req.url.startsWith('/favicon')) { res.writeHead(204); return res.end(); }
   const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/lobby' || u.pathname === '/lobby.html') return sendPage(res, [LOBBY, LOBBY2]);
   if (u.pathname !== '/' && u.pathname !== '/index.html') { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }
   const hasRoom = ROOM_RE.test(u.searchParams.get('room') || '');
-  sendPage(res, hasRoom ? [INDEX, INDEX2] : [LOBBY, LOBBY2]);     // no room in the address -> the lobby
+  sendPage(res, hasRoom ? [INDEX, INDEX2] : [START, START2]);     // no room in the address -> the start page
 });
 
 const wss = new WebSocketServer({ server });

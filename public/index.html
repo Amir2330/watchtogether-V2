@@ -110,11 +110,45 @@
     .dialog{min-width:0;width:min(92vw,340px);padding:20px}
     .status{font-size:12px}
   }
+
+  /* ===== چیدمان جدید اتاق: فیلی‌مشکی ===== */
+  :root{--bg:#121316;--card:#3f4248;--accent:#8fd3ff;--text:#eceef2;--muted:#a9adb5;--line:rgba(255,255,255,.12)}
+  body{background:radial-gradient(900px 480px at 50% -5%,#33363c 0%,#121316 60%) fixed}
+  .wrap{max-width:1480px;padding:14px;display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:12px;row-gap:0;
+    grid-template-areas:"bar bar" "note note" "wait wait" "stage chat" "status chat" "users chat"}
+  .bar{grid-area:bar;align-items:center;background:#25272c;border:1px solid var(--line);border-radius:18px;padding:10px 12px;margin-bottom:12px}
+  .brand{display:flex;align-items:center;gap:8px;padding:0 6px;font-size:15px;white-space:nowrap}
+  .brand .logo{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-size:12px;border:1px solid rgba(255,255,255,.3);background:linear-gradient(160deg,#8d9199,#4c5057)}
+  #note{grid-area:note}#wait{grid-area:wait}#stage{grid-area:stage}.status{grid-area:status}#users{grid-area:users}.chat{grid-area:chat}
+  .box{margin-bottom:10px}
+  #stage{border-radius:18px;border:1px solid var(--line)}
+  #stage.fs{border:0}
+  .vwrap{min-height:clamp(240px,44vh,620px)}
+  .ctl{background:#25272c}
+  button,.btn{background:#575b63;color:#fff;border:1px solid rgba(255,255,255,.18)}
+  .btn.sec,button.sec{background:#4a4d54}
+  .ctl button,.ctl select{background:#3a3d43}
+  #load,#send,#joinBtn,.ctl button.main{background:var(--accent);color:#0f2433;border-color:rgba(255,255,255,.4);font-weight:700}
+  input[type=text]{background:#2e3036;border:1px solid var(--line);color:#fff}
+  .dialog,.box,.user{background:#2e3036;border:1px solid var(--line)}
+  .user{display:flex;align-items:center;gap:8px;border-radius:999px;padding:4px 12px 4px 6px;font-size:12px}
+  .av{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:12px;font-weight:700;color:#fff;background:linear-gradient(160deg,#9a9ea6,#5b5f67)}
+  .status{margin:10px 2px 0;color:var(--muted)}
+  #users{margin-top:8px}
+  .chat{display:flex;flex-direction:column;min-height:0;margin:0;align-self:stretch}
+  #log{flex:1;height:0;min-height:120px}
+  .chat .row input{flex:1;min-width:0}
+  @media (max-width:900px){
+    .wrap{grid-template-columns:minmax(0,1fr);padding:10px;grid-template-areas:"bar" "note" "wait" "stage" "status" "users" "chat"}
+    .brand{display:none}
+    .chat{margin-top:12px;height:340px}
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="bar">
+    <div class="brand"><span class="logo">▶</span><b>تماشای مشترک</b></div>
     <input id="src" type="text" placeholder="لینک مستقیم mp4 / mkv / m3u8 را اینجا بگذار">
     <button id="load">پخش برای همه</button>
     <label class="btn sec">فایل از کامپیوتر<input id="file" type="file" accept="video/*,.mkv" hidden></label>
@@ -154,7 +188,7 @@
   <div class="status">
     <span><span class="dot" id="dot"></span><span id="conn">وارد نشدی</span></span>
     <span id="dbg"></span>
-    <span><button id="bInvite" class="sec" style="min-height:32px;padding:4px 12px;font-size:13px">📋 کپی لینک دعوت</button> &nbsp; <button id="bClose" class="sec" style="min-height:32px;padding:4px 12px;font-size:13px;background:#7a2a3a">🚪 خروج و بستن اتاق</button> &nbsp; <a href="#" id="rename" style="color:var(--accent)">تغییر اسم</a> &nbsp; <a href="/" style="color:var(--muted)">🏠 لابی</a></span>
+    <span><button id="bInvite" class="sec" style="min-height:32px;padding:4px 12px;font-size:13px">📋 کپی لینک دعوت</button> &nbsp; <button id="bClose" class="sec" style="min-height:32px;padding:4px 12px;font-size:13px;background:#7a2a3a">🚪 خروج و بستن اتاق</button> &nbsp; <a href="#" id="rename" style="color:var(--accent)">تغییر اسم</a> &nbsp; <a href="/lobby" style="color:var(--muted)">🏠 لابی</a></span>
   </div>
   <div id="users"></div>
 
@@ -792,7 +826,9 @@ function renderUsers(users) {
     }
     const d = document.createElement('div');
     d.className = 'user';
-    d.textContent = u.name + (u.id === myId ? ' (من)' : '') + ' ' + (u.playing ? '▶' : '⏸') + ' — ' + status;
+    const av = document.createElement('span'); av.className = 'av'; av.textContent = (u.name || '?').trim().charAt(0).toUpperCase();
+    const tx = document.createElement('span'); tx.textContent = u.name + (u.id === myId ? ' (من)' : '') + ' ' + (u.playing ? '▶' : '⏸') + ' — ' + status;
+    d.append(av, tx);
     box.appendChild(d);
   }
 }

@@ -49,9 +49,25 @@
     .big { min-height: 120px; }
     h1 { font-size: 24px; }
   }
+  body { overflow-x: hidden; }
+  .wrap { position: relative; z-index: 1; }
+  #orb { position: fixed; left: 0; top: 0; width: 460px; height: 460px; margin: -230px 0 0 -230px; border-radius: 50%; pointer-events: none; z-index: 0;
+    will-change: transform; filter: blur(34px);
+    background: radial-gradient(circle, rgba(235,238,244,.5) 0%, rgba(200,205,214,.26) 42%, rgba(190,195,205,0) 70%); }
+  .big .ico { animation: bob 3.2s ease-in-out infinite; }
+  .multi .ico { animation-delay: -1.2s; }
+  @keyframes bob { 50% { transform: translateY(-7px) rotate(-4deg); } }
+  .chev { display: inline-flex; direction: ltr; margin-top: 2px; }
+  .chev svg { width: 16px; height: 16px; margin-inline-start: -6px; opacity: .3; animation: ch 1.2s ease-in-out infinite; }
+  .chev svg:nth-child(2) { animation-delay: .15s; } .chev svg:nth-child(3) { animation-delay: .3s; }
+  @keyframes ch { 0%,100% { opacity: .3; transform: translateX(0); } 50% { opacity: 1; transform: translateX(-4px); } }
+  .tw { display: inline-block; letter-spacing: 6px; animation: tw 2.2s ease-in-out infinite; }
+  @keyframes tw { 50% { opacity: .35; transform: scale(.9); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
 </head>
 <body>
+<div id="orb"></div>
 <div class="wrap">
   <h1>🎬 تماشای مشترک</h1>
   <p class="sub">با هم فیلم و انیمه ببینید؛ پلی، پاز و جلو و عقب برای هر دو یکیه.</p>
@@ -61,6 +77,7 @@
       <span class="ico">👫</span>
       <span class="t">لابی دو نفره</span>
       <span class="d">یه اتاق خصوصی بساز و لینکش رو برای نفر دوم بفرست</span>
+      <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></span>
     </button>
 
     <button class="big multi" id="multi">
@@ -68,6 +85,7 @@
       <span class="ico">👥</span>
       <span class="t">لابی چند نفره ‹به زودی...›</span>
       <span class="d">تماشای دسته‌جمعی با چند نفر</span>
+      <span class="tw">✦ ✦ ✦</span>
     </button>
   </div>
 
@@ -102,6 +120,19 @@ $('multi').onclick = () => {
   clearTimeout(tt);
   tt = setTimeout(() => el.classList.remove('on'), 2200);
 };
+</script>
+<script>
+(function () {
+  const o = document.getElementById('orb'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let x = innerWidth / 2, y = innerHeight / 2, tx = x, ty = y, last = 0;
+  addEventListener('pointermove', e => { tx = e.clientX; ty = e.clientY; last = Date.now(); }, { passive: true });
+  (function loop(t) {
+    if (!calm && Date.now() - last > 2500) { tx = innerWidth / 2 + Math.sin(t / 2200) * innerWidth * .18; ty = innerHeight / 2 + Math.cos(t / 2600) * innerHeight * .15; }
+    x += (tx - x) * (calm ? 1 : .09); y += (ty - y) * (calm ? 1 : .09);
+    o.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    requestAnimationFrame(loop);
+  })(0);
+})();
 </script>
 </body>
 </html>

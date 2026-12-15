@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101114">
+<title>تماشای مشترک</title>
+<style>
+  :root { --ink:#0e0f12; --text:#eef0f3; --muted:#a9adb5; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; padding: 20px; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(900px 520px at 50% 0%, #3b3e45 0%, var(--ink) 62%); color: var(--text);
+    font-family: Tahoma, system-ui, sans-serif; transition: opacity .3s ease; }
+  body.leaving { opacity: 0; }
+  .blob { position: fixed; border-radius: 50%; filter: blur(70px); opacity: .4; pointer-events: none; }
+  .b1 { width: 420px; height: 420px; background: #6a6e76; top: -120px; right: -90px; }
+  .b2 { width: 360px; height: 360px; background: #4a4d54; bottom: -120px; left: -70px; }
+  #orb { position: fixed; left: 0; top: 0; width: 460px; height: 460px; margin: -230px 0 0 -230px; border-radius: 50%;
+    pointer-events: none; z-index: 0; will-change: transform; filter: blur(34px);
+    background: radial-gradient(circle, rgba(214,218,226,.55) 0%, rgba(170,175,185,.28) 42%, rgba(150,155,165,0) 70%); }
+  .fl { position: fixed; font-size: 30px; opacity: .13; pointer-events: none; animation: fl 7s ease-in-out infinite; }
+  @keyframes fl { 50% { transform: translateY(-18px) rotate(6deg); } }
+  .wrap { position: relative; z-index: 1; text-align: center; width: 100%; max-width: 520px; animation: up .7s ease both; }
+  @keyframes up { from { opacity: 0; transform: translateY(18px); } }
+  .logo { width: 74px; height: 74px; margin: 0 auto 18px; border-radius: 22px; display: grid; place-items: center; font-size: 30px;
+    background: linear-gradient(160deg, #9a9ea6, #4c5057); border: 1px solid rgba(255,255,255,.3); box-shadow: 0 14px 34px rgba(0,0,0,.5); }
+  h1 { margin: 0 0 8px; font-size: 30px; }
+  .sub { margin: 0 0 34px; color: var(--muted); font-size: 14.5px; line-height: 1.8; }
+  .go { display: inline-flex; align-items: center; gap: 14px; padding: 15px 34px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,.35); color: #fff; font: 700 20px Tahoma, system-ui, sans-serif;
+    background: linear-gradient(160deg, #8d9199 0%, #60646c 55%, #484b52 100%);
+    box-shadow: 0 12px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.25);
+    transition: transform .18s ease, box-shadow .18s ease; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .go:hover { transform: translateY(-3px); box-shadow: 0 18px 38px rgba(0,0,0,.55), 0 0 0 7px rgba(190,196,206,.12), inset 0 1px 0 rgba(255,255,255,.25); }
+  .go:active { transform: scale(.97); }
+  .spark { display: inline-block; animation: tw 2.4s ease-in-out infinite; }
+  @keyframes tw { 0%,100% { transform: scale(.8) rotate(0); opacity: .6; } 50% { transform: scale(1.25) rotate(90deg); opacity: 1; } }
+  .chev { display: inline-flex; direction: ltr; }
+  .chev svg { width: 18px; height: 18px; margin-inline-start: -7px; opacity: .25; animation: ch 1.2s ease-in-out infinite; }
+  .chev svg:nth-child(2) { animation-delay: .15s; } .chev svg:nth-child(3) { animation-delay: .3s; }
+  @keyframes ch { 0%,100% { opacity: .25; transform: translateX(0); } 50% { opacity: 1; transform: translateX(-5px); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<i class="blob b1"></i><i class="blob b2"></i><div id="orb"></div>
+<span class="fl" style="top:12%;left:12%">🎬</span><span class="fl" style="top:70%;right:10%;animation-delay:-2s">🍿</span>
+<span class="fl" style="top:24%;right:16%;animation-delay:-4s">💬</span><span class="fl" style="bottom:12%;left:22%;animation-delay:-1s">🎞️</span>
+<div class="wrap">
+  <div class="logo">▶</div>
+  <h1>تماشای مشترک</h1>
+  <p class="sub">با هم فیلم و انیمه ببینید؛ پلی، پاز و جلو و عقب برای هر دو یکیه.</p>
+  <button class="go" id="go">
+    <span class="spark">✦</span><span>بزن بریم</span>
+    <span class="chev">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </span>
+  </button>
+</div>
+<script>
+// big soft circle that follows the pointer (finger or mouse); drifts slowly when nothing moves
+(function () {
+  const o = document.getElementById('orb'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let x = innerWidth / 2, y = innerHeight / 2, tx = x, ty = y, last = 0;
+  addEventListener('pointermove', e => { tx = e.clientX; ty = e.clientY; last = Date.now(); }, { passive: true });
+  (function loop(t) {
+    if (!calm && Date.now() - last > 2500) { tx = innerWidth / 2 + Math.sin(t / 2200) * innerWidth * .18; ty = innerHeight / 2 + Math.cos(t / 2600) * innerHeight * .15; }
+    x += (tx - x) * (calm ? 1 : .09); y += (ty - y) * (calm ? 1 : .09);
+    o.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    requestAnimationFrame(loop);
+  })(0);
+})();
+document.getElementById('go').onclick = () => { document.body.classList.add('leaving'); setTimeout(() => { location.href = '/lobby'; }, 280); };
+</script>
+</body>
+</html>
