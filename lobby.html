@@ -15,28 +15,28 @@
     color: var(--text); font-family: Tahoma, system-ui, sans-serif;
     display: flex; align-items: center; justify-content: center; padding: 20px;
   }
-  .wrap { width: 100%; max-width: 860px; text-align: center; margin: auto; }
+  .wrap { width: 100%; max-width: 960px; text-align: center; margin: auto; }
   h1 { margin: 0 0 6px; font-size: 28px; }
   .sub { color: var(--muted); margin: 0 0 24px; font-size: 14px; }
-  .choices { display: flex; gap: 14px; justify-content: center; max-width: 620px; margin: 0 auto; }
+  .choices { display: flex; gap: 12px; justify-content: center; margin: 0; }
   .big {
-    flex: 1 1 0; min-height: 168px; border: 1px solid rgba(255,255,255,.4); border-radius: 20px; color: #fff; cursor: pointer;
+    flex: 1 1 0; min-height: 124px; border: 1px solid rgba(255,255,255,.4); border-radius: 16px; color: #fff; cursor: pointer;
     font-family: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 7px; padding: 16px 12px; position: relative; overflow: hidden;
-    box-shadow: 0 14px 34px rgba(0,0,0,.45); transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
+    gap: 4px; padding: 12px 10px; position: relative; overflow: hidden;
+    box-shadow: 0 10px 24px rgba(0,0,0,.4); transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   }
-  .big .ico { font-size: 42px; line-height: 1; }
-  .big .t { font-size: 20px; font-weight: bold; }
-  .big .d { font-size: 12.5px; opacity: .92; max-width: 220px; line-height: 1.7; }
+  .big .ico { font-size: 30px; line-height: 1; }
+  .big .t { font-size: 16px; font-weight: bold; }
+  .big .d { font-size: 11.5px; opacity: .92; max-width: 200px; line-height: 1.6; }
   .two { background: linear-gradient(135deg, #ff5c8a 0%, #ff8a4c 100%); }
   .two:hover { transform: translateY(-4px) scale(1.02); box-shadow: 0 20px 42px rgba(255,92,138,.45); }
   .two:active { transform: scale(.98); }
   .multi { background: linear-gradient(135deg, #7c5cff 0%, #38b6ff 100%); filter: saturate(.75) brightness(.9); }
   .multi:active { transform: scale(.98); }
   .soon {
-    position: absolute; top: 16px; left: -42px; transform: rotate(-35deg); background: #000a; color: #fff;
-    padding: 5px 46px; font-size: 12px; letter-spacing: .5px;
+    position: absolute; top: 12px; left: -42px; transform: rotate(-35deg); background: #000a; color: #fff;
+    padding: 4px 46px; font-size: 11px; letter-spacing: .5px;
   }
   .foot { color: var(--muted); font-size: 12.5px; margin-top: 20px; line-height: 1.9; }
   #toast {
@@ -44,14 +44,18 @@
     padding: 12px 22px; border-radius: 28px; font-size: 15px; opacity: 0; pointer-events: none; transition: all .25s ease; z-index: 5;
   }
   #toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
-  @media (max-width: 640px) {
-    .choices { flex-direction: column; }
-    .big { min-height: 120px; }
+  @media (max-width: 760px) {
     h1 { font-size: 24px; }
+  }
+  @media (max-width: 460px) {
+    .choices { flex-direction: column; }
+    .big { min-height: 96px; }
   }
 
   /* ---- code box, public rooms, dialogs ---- */
-  .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 760px; margin: 22px auto 0; text-align: right; }
+  .layout { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 16px; align-items: start; text-align: right; }
+  .side { position: sticky; top: 16px; }
+  .main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .card { background: rgba(112,116,124,.55); border: 1px solid rgba(255,255,255,.25); border-radius: 18px; padding: 16px;
     box-shadow: 0 10px 26px rgba(0,0,0,.3); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
   .card h2 { margin: 0 0 4px; font-size: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -70,7 +74,7 @@
   .btn.pri { background: linear-gradient(135deg, #ff5c8a, #ff8a4c); border-color: rgba(255,255,255,.55); }
   .btn.ghost { background: transparent; }
   .mini { padding: 4px 10px; font-size: 15px; border-radius: 10px; }
-  #list { display: flex; flex-direction: column; gap: 8px; max-height: 210px; overflow-y: auto; padding-inline-end: 2px; }
+  #list { display: flex; flex-direction: column; gap: 8px; max-height: 380px; min-height: 120px; overflow-y: auto; padding-inline-end: 2px; }
   .room { display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.18); border-radius: 14px;
     padding: 9px 12px; animation: pop .35s ease both; }
   @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.97); } }
@@ -93,7 +97,16 @@
   .seg button.on { background: linear-gradient(135deg, #ff5c8a, #ff8a4c); border-color: #fff; }
   .acts { display: flex; gap: 8px; margin-top: 18px; } .acts .btn { flex: 1; }
   .err { color: #ffd0d6; font-size: 12.5px; min-height: 18px; margin-top: 8px; }
-  @media (max-width: 640px) { .panels { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .side { position: static; order: 2; } .main { order: 1; } }
+  .pick { display: flex; gap: 10px; }
+  .pick button { flex: 1; font: inherit; color: #fff; cursor: pointer; padding: 16px 8px; border-radius: 16px; line-height: 1.7; font-size: 15px; font-weight: bold;
+    background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.3); transition: transform .12s ease, filter .12s ease; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .pick button small { display: block; font-size: 11.5px; font-weight: normal; opacity: .85; margin-top: 2px; }
+  .pick button span { display: block; font-size: 26px; line-height: 1.3; }
+  .pick button:hover { filter: brightness(1.15); transform: translateY(-2px); } .pick button:active { transform: scale(.97); }
+  .pick button:disabled { opacity: .5; cursor: wait; }
+  .pick .pub { background: linear-gradient(135deg, #7c5cff, #38b6ff); border-color: rgba(255,255,255,.5); }
+  .pick .prv { background: linear-gradient(135deg, #ff5c8a, #ff8a4c); border-color: rgba(255,255,255,.5); }
   body { overflow-x: hidden; }
   .wrap { position: relative; z-index: 1; }
   #orb { position: fixed; left: 0; top: 0; width: 460px; height: 460px; margin: -230px 0 0 -230px; border-radius: 50%; pointer-events: none; z-index: 0;
@@ -103,7 +116,7 @@
   .multi .ico { animation-delay: -1.2s; }
   @keyframes bob { 50% { transform: translateY(-7px) rotate(-4deg); } }
   .chev { display: inline-flex; direction: ltr; margin-top: 2px; }
-  .chev svg { width: 16px; height: 16px; margin-inline-start: -6px; opacity: .3; animation: ch 1.2s ease-in-out infinite; }
+  .chev svg { width: 13px; height: 13px; margin-inline-start: -6px; opacity: .3; animation: ch 1.2s ease-in-out infinite; }
   .chev svg:nth-child(2) { animation-delay: .15s; } .chev svg:nth-child(3) { animation-delay: .3s; }
   @keyframes ch { 0%,100% { opacity: .3; transform: translateX(0); } 50% { opacity: 1; transform: translateX(-4px); } }
   .tw { display: inline-block; letter-spacing: 6px; animation: tw 2.2s ease-in-out infinite; }
@@ -117,7 +130,16 @@
   <h1>🎬 تماشای مشترک</h1>
   <p class="sub">با هم فیلم و انیمه ببینید؛ پلی، پاز و جلو و عقب برای هر دو یکیه.</p>
 
-  <div class="choices">
+  <div class="layout">
+    <aside class="side">
+    <section class="card">
+      <h2><span>🌐 اتاق‌های عمومی</span><button class="btn ghost mini" id="refresh" title="تازه‌سازی">↻</button></h2>
+      <p>برای ورود به هر اتاق رمزش رو از سازنده بگیر.</p>
+      <div id="list"><div class="empty">در حال بارگذاری...</div></div>
+    </section>
+    </aside>
+    <div class="main">
+      <div class="choices">
     <button class="big two" id="two">
       <span class="ico">👫</span>
       <span class="t">لابی دو نفره</span>
@@ -132,9 +154,7 @@
       <span class="d">تماشای دسته‌جمعی با چند نفر</span>
       <span class="tw">✦ ✦ ✦</span>
     </button>
-  </div>
-
-  <div class="panels">
+      </div>
     <section class="card">
       <h2>🔑 ورود با کد اتاق</h2>
       <p>کد اتاق رو بزن. اتاق عمومی رمز می‌خواد؛ اتاق خصوصی فقط با لینک دعوت باز میشه (لینک رو هم می‌تونی همین‌جا بچسبونی).</p>
@@ -144,12 +164,7 @@
       </div>
       <div class="err" id="codeErr"></div>
     </section>
-
-    <section class="card">
-      <h2><span>🌐 اتاق‌های عمومی</span><button class="btn ghost mini" id="refresh" title="تازه‌سازی">↻</button></h2>
-      <p>برای ورود به هر اتاق رمزش رو از سازنده بگیر.</p>
-      <div id="list"><div class="empty">در حال بارگذاری...</div></div>
-    </section>
+    </div>
   </div>
 
   <div class="foot">
@@ -158,23 +173,27 @@
   </div>
 </div>
 
-<!-- create room -->
+<!-- create room: step 1 = which kind, step 2 (public only) = name + password -->
 <div class="ov" id="mk"><div class="dlg">
-  <h3 id="mkT">ساخت اتاق</h3>
-  <p class="hint" id="mkH"></p>
-  <span class="lbl">نوع اتاق</span>
-  <div class="seg" id="kind">
-    <button type="button" data-k="private" class="on">🔒 خصوصی<small>فقط با لینک دعوت</small></button>
-    <button type="button" data-k="public">🌐 عمومی<small>توی لیست میاد، با رمز</small></button>
+  <div id="mk1">
+    <h3>کدوم گزینه رو می‌خوای؟</h3>
+    <p class="hint">لابی عمومی توی لیست اتاق‌های عمومی میاد و با رمز باز میشه. لابی خصوصی فقط با لینک دعوت.</p>
+    <div class="pick">
+      <button type="button" class="pub" id="pickPub"><span>🌐</span>لابی عمومی<small>توی لیست میاد، با رمز</small></button>
+      <button type="button" class="prv" id="pickPrv"><span>🔒</span>لابی خصوصی<small>فقط با لینک دعوت</small></button>
+    </div>
+    <div class="acts"><button class="btn ghost" id="mkX1">انصراف</button></div>
   </div>
-  <span class="lbl">اسم اتاق (اختیاری)</span>
-  <input id="title" maxlength="30" placeholder="مثلاً: شب انیمه" autocomplete="off">
-  <div id="pwBox" hidden>
+  <div id="mk2" hidden>
+    <h3>🌐 لابی عمومی</h3>
+    <p class="hint">برای ورود، همه (حتی کسی که لینک رو داره) باید رمز رو بزنن.</p>
+    <span class="lbl">اسم اتاق (اختیاری)</span>
+    <input id="title" maxlength="30" placeholder="مثلاً: شب انیمه" autocomplete="off">
     <span class="lbl">رمز اتاق (حداقل ۳ حرف)</span>
     <input id="pw" maxlength="30" placeholder="رمز رو به دوستت بگو" autocomplete="off" dir="ltr">
+    <div class="acts"><button class="btn pri" id="mkGo">ساخت اتاق</button><button class="btn ghost" id="mkBack">برگشت</button></div>
   </div>
   <div class="err" id="mkErr"></div>
-  <div class="acts"><button class="btn pri" id="mkGo">ساخت اتاق</button><button class="btn ghost" id="mkX">انصراف</button></div>
 </div></div>
 
 <!-- password -->
@@ -202,39 +221,39 @@ const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Typ
 const enter = id => { location.href = '/?room=' + encodeURIComponent(id); };
 
 /* ---------- create a room ---------- */
-let kind = 'private', busy = false;
+let busy = false;
+function showStep(n) { $('mk1').hidden = n !== 1; $('mk2').hidden = n !== 2; $('mkErr').textContent = ''; }
 function openMk() {
-  kind = 'private';
-  $('mkT').textContent = '👫 اتاق دو نفره';
-  $('mkH').textContent = 'یه اتاق فقط برای تو و یک نفر دیگه؛ نفر سوم نمی‌تونه وارد بشه.';
-  $('title').value = ''; $('pw').value = ''; $('mkErr').textContent = '';
-  setKind('private');
+  $('title').value = ''; $('pw').value = '';
+  $('pickPub').disabled = $('pickPrv').disabled = false;
+  busy = false; $('mkGo').disabled = false;
+  showStep(1);
   $('mk').classList.add('on');
 }
-function setKind(k) {
-  kind = k;
-  document.querySelectorAll('#kind button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
-  $('pwBox').hidden = k !== 'public';
-}
-document.querySelectorAll('#kind button').forEach(b => b.onclick = () => setKind(b.dataset.k));
-$('two').onclick = () => openMk();
-$('multi').onclick = () => toast('👥 لابی چند نفره به زودی میاد!');
-$('mkX').onclick = () => $('mk').classList.remove('on');
-$('mkGo').onclick = async () => {
+async function createRoom(kind) {
   if (busy) return;
   const pw = $('pw').value.trim();
   if (kind === 'public' && pw.length < 3) { $('mkErr').textContent = 'رمز باید حداقل ۳ حرف باشه.'; return; }
-  busy = true; $('mkGo').disabled = true; $('mkErr').textContent = '';
+  busy = true; $('mkGo').disabled = $('pickPub').disabled = $('pickPrv').disabled = true; $('mkErr').textContent = '';
   try {
-    const r = await post('/api/create', { kind, title: $('title').value, pw, max: 2, name: myName() });
+    const r = await post('/api/create', { kind, title: kind === 'public' ? $('title').value : '', pw: kind === 'public' ? pw : '', max: 2, name: myName() });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
     enter(j.room);
   } catch (e) {
     $('mkErr').textContent = 'ساخت اتاق نشد؛ دوباره امتحان کن.';
-    busy = false; $('mkGo').disabled = false;
+    busy = false; $('mkGo').disabled = $('pickPub').disabled = $('pickPrv').disabled = false;
   }
-};
+}
+$('two').onclick = () => openMk();
+$('multi').onclick = () => toast('👥 لابی چند نفره به زودی میاد!');
+$('pickPrv').onclick = () => createRoom('private');
+$('pickPub').onclick = () => { showStep(2); setTimeout(() => $('title').focus(), 50); };
+$('mkBack').onclick = () => showStep(1);
+$('mkGo').onclick = () => createRoom('public');
+$('mkX1').onclick = () => $('mk').classList.remove('on');
+$('pw').onkeydown = e => { if (e.key === 'Enter') createRoom('public'); };
+$('title').onkeydown = e => { if (e.key === 'Enter') $('pw').focus(); };
 
 /* ---------- password dialog ---------- */
 let joinId = '';
