@@ -2,6 +2,7 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<meta name="theme-color" content="#5d6169">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>تماشای مشترک</title>
@@ -73,6 +74,42 @@
   #stage.fs.ui-hide .ctl,#stage:fullscreen.ui-hide .ctl{opacity:0;pointer-events:none}
   #stage.locked .ctl{display:none}
   #netbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:none;max-width:92%;background:#000b;color:#fff;padding:6px 14px;border-radius:16px;font-size:12px;text-align:center;z-index:4;pointer-events:none}
+
+  /* ===== تم فیلی ===== */
+  :root{--bg:#5d6169;--card:#70747c;--text:#f4f5f7;--muted:#d3d6dc;--line:rgba(255,255,255,.3)}
+  body{background:linear-gradient(180deg,#6a6e75 0%,#575b62 100%);background-attachment:fixed}
+  button,.btn{border:1px solid var(--line);border-radius:12px;padding:8px 16px;min-height:40px}
+  .btn.sec,button.sec{background:#6a6f77}
+  input[type=text]{border:1px solid var(--line);border-radius:12px;background:#656a72;color:#fff}
+  input[type=text]::placeholder{color:#cfd2d8}
+  .box,.user,.dialog{background:#6a6e76;border:1px solid var(--line)}
+  .user{border-radius:999px;padding:5px 12px}
+  .dialog{border-radius:18px;box-shadow:0 18px 40px rgba(0,0,0,.35)}
+  #stage{border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.28)}
+  #stage.fs{border:0;box-shadow:none}
+  .ctl{background:#3f4248;border-top:1px solid rgba(255,255,255,.14)}
+  .ctl button,.ctl select{background:#585c64;border:1px solid rgba(255,255,255,.22);border-radius:10px}
+  .ctl button.main{background:var(--accent)}
+  .status{color:var(--muted)}
+  /* چت: کرم روشن، پیام‌ها ابری */
+  .chat{background:#fbf5e6;border:1px solid #fff;border-radius:18px;padding:12px;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+  #log{display:flex;flex-direction:column;gap:7px;height:clamp(150px,27vh,260px);padding:2px 2px 6px;margin-bottom:10px;border:1px solid #eadfc4;border-radius:14px;background:#fffaf0;padding:10px}
+  #log div{margin:0;width:fit-content;max-width:min(84%,540px);padding:8px 15px;border-radius:20px;line-height:1.75;word-break:break-word;
+    align-self:flex-end;background:#f2e8cc;border:1px solid #e0d2ae;color:#3a3226;font-size:14px}
+  #log .me{align-self:flex-start;background:#eaf3ff;border:2px solid #fff;color:#1f3a5f;box-shadow:0 1px 5px rgba(60,90,130,.22)}
+  #log .sys{align-self:center;background:rgba(0,0,0,.05);border:1px solid rgba(0,0,0,.08);border-radius:999px;padding:3px 12px;font-size:12px;color:#7a6f60}
+  .chat .row input{flex:1;min-width:0;background:#fff;color:#2b2b33;border:2px solid #9fd8f7;border-radius:999px;padding:9px 18px}
+  .chat .row input:focus{outline:0;border-color:#63bff0;box-shadow:0 0 0 3px rgba(159,216,247,.55)}
+  .chat .row input::placeholder{color:#9a958a}
+  .chat .row button{border-radius:999px;padding:8px 22px}
+  @media (max-width:600px){
+    .wrap{padding:10px}
+    .bar input[type=text]{flex:1 1 100%;min-width:0}
+    .bar button,.bar .btn{flex:1 1 auto;font-size:13px}
+    #log div{max-width:90%}
+    .dialog{min-width:0;width:min(92vw,340px);padding:20px}
+    .status{font-size:12px}
+  }
 </style>
 </head>
 <body>
